@@ -1,0 +1,241 @@
+package dev.opencharm.app
+
+import android.content.Context
+import android.util.Log
+import dev.opencharm.muse.Credentials
+import dev.opencharm.muse.DeviceDescription
+import dev.opencharm.muse.Identity
+import dev.opencharm.muse.LinkSession
+import dev.opencharm.muse.MuseApi
+import dev.opencharm.muse.Outcome
+import dev.opencharm.muse.ProvisionFailed
+import dev.opencharm.muse.ServerHosts
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
+import okhttp3.OkHttpClient
+import java.util.concurrent.TimeUnit
+
+/** Handles the commands the charm offers Muse (charm.*). */
+interface CommandHandler {
+    val commands: JsonObject
+    suspend fun run(command: String, params: JsonObject): JsonObject
+}
+
+/**
+ * Meta Muse as a community gadget: device tokens from BLE pairing, a Noise
+ * session to the Muse VM, the charm's own side chat, and charm.* commands.
+ */
+class MuseProvider(
+    private val context: Context,
+    private val store: SecureStore,
+    private val handler: CommandHandler,
+    private val speakReplies: () -> Boolean,
+    private val player: (ByteArray) -> Unit,
+) : AgentProvider {
+    override val name = "Muse"
+    private val _events = MutableSharedFlow<AgentEvent>(extraBufferCapacity = 64)
+    override val events: SharedFlow<AgentEvent> = _events
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val http = OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).readTimeout(0, TimeUnit.MILLISECONDS).build()
+    private var job: Job? = null
+    @Volatile private var link: LinkSession? = null
+    private var turnJob: Job? = null
+    private val replies = LinkedHashMap<String, StringBuilder>()
+    @Volatile private var lastVoiceTurn = false
+
+    val identity: Identity get() {
+        val mac = store.get(K_MAC)?.takeIf { Identity.MAC_RE.matches(it) } ?: Identity.generate().mac.also { store.put(K_MAC, it) }
+        val node = store.get(K_NODE)?.takeIf { Identity.NODE_ID_RE.matches(it) }
+        return Identity(mac, node)
+    }
+    val paired: Boolean get() = !store.get(K_ACCESS).isNullOrEmpty()
+    var sdkToken: String?
+        get() = store.get(K_SDK)
+        set(v) = store.put(K_SDK, v?.trim()?.ifEmpty { null })
+
+    private fun emit(e: AgentEvent) { _events.tryEmit(e) }
+
+    override fun start() {
+        if (job?.isActive == true) return
+        job = scope.launch { runLoop() }
+    }
+
+    override fun stop() {
+        link?.stop()
+        job?.cancel()
+    }
+
+    fun restart() = scope.launch { job?.cancelAndJoin(); link?.stop(); start() }
+
+    private suspend fun runLoop() {
+        var failures = 0
+        while (kotlinx.coroutines.currentCoroutineContext().isActive) {
+            if (!paired) { emit(AgentEvent.Connection(Conn.UNPAIRED)); delay(5000); continue }
+            emit(AgentEvent.Connection(Conn.CONNECTING))
+            val outcome = try { connectOnce() } catch (e: Exception) { Log.w(TAG, "session failed: ${e.javaClass.simpleName}"); Outcome.CLOSED }
+            when (outcome) {
+                Outcome.UNPAIRED -> { forgetPairing(); continue }
+                Outcome.STOPPED -> return
+                else -> {}
+            }
+            failures++
+            emit(AgentEvent.Connection(Conn.OFFLINE, "Reconnecting"))
+            delay(minOf(60_000L, 1000L shl minOf(failures, 6)))
+        }
+    }
+
+    private suspend fun connectOnce(): Outcome {
+        val api = MuseApi(http, ServerHosts.apiRoot(store.get(K_API_V2)))
+        var res = api.fetchVms(store.get(K_ACCESS)!!)
+        if (res.status == 401) {
+            val r = api.refresh(store.get(K_REFRESH) ?: "", identity.deviceId, sdkToken)
+            if (r.value != null) { store.put(K_ACCESS, r.value!!.accessToken); store.put(K_REFRESH, r.value!!.refreshToken); res = api.fetchVms(r.value!!.accessToken) }
+            else if (r.status == 401) return Outcome.UNPAIRED
+        }
+        if (res.status == null) { emit(AgentEvent.Connection(Conn.OFFLINE, "No signal")); return Outcome.CLOSED }
+        val vm = MuseApi.selectVm(res.value ?: emptyList(), store.get(K_VM)) ?: run {
+            emit(AgentEvent.Connection(Conn.AUTH_NEEDED, "No Muse found")); return Outcome.CLOSED
+        }
+        if (vm.sessionId.isEmpty()) return Outcome.CLOSED
+        val id = identity
+        val session = LinkSession(
+            http, ServerHosts.noiseHost(store.get(K_NOISE)), vm.sessionId, vm.authToken,
+            DeviceDescription(id.nodeId, "Charm", BuildInfo.VERSION, handler.commands),
+            onInvoke = { cmd, params, _ -> handler.run(cmd, params) },
+        )
+        link = session
+        val runner = scope.async { session.run() }
+        try {
+            session.registered.await()
+        } catch (e: Exception) {
+            link = null
+            return runner.await()
+        }
+        emit(AgentEvent.Connection(Conn.ONLINE, session.museName ?: ""))
+        val sub = scope.launch {
+            try { session.subscribeChat(chatId()).collect { onChatEvent(it) } } catch (e: Exception) { Log.w(TAG, "chat stream ended") }
+        }
+        val outcome = runner.await()
+        sub.cancel(); link = null
+        return outcome
+    }
+
+    private fun chatId() = "charm-" + identity.suffix
+
+    private fun forgetPairing() {
+        store.clear(K_ACCESS, K_REFRESH, K_API_V2, K_NOISE, K_VM, K_NODE)
+        emit(AgentEvent.Connection(Conn.UNPAIRED))
+    }
+
+    /** Saves credentials from BLE pairing after checking them with fetch_vms, as the SDK does. */
+    fun provision(creds: Credentials, nodeId: String, commit: (() -> Boolean) -> Boolean) {
+        val apiV2 = creds.apiUrlV2.takeIf { it.startsWith("https://") } ?: ""
+        val res = MuseApi(http, ServerHosts.apiRoot(apiV2)).fetchVms(creds.accessToken)
+        if (res.value.isNullOrEmpty()) throw ProvisionFailed("auth_failed")
+        val ok = commit {
+            store.put(K_ACCESS, creds.accessToken); store.put(K_REFRESH, creds.refreshToken)
+            store.put(K_API_V2, apiV2); store.put(K_NOISE, creds.noiseHost); store.put(K_VM, creds.preferredVmId.ifEmpty { null })
+            store.put(K_NODE, nodeId)
+            true
+        }
+        if (!ok) throw ProvisionFailed("error_storage")
+        restart()
+    }
+
+    private fun onChatEvent(ev: JsonObject) {
+        val name = (ev["event"] as? JsonPrimitive)?.contentOrNull ?: return
+        val p = ev["payload"] as? JsonObject ?: JsonObject(emptyMap())
+        fun s(k: String) = (p[k] as? JsonPrimitive)?.contentOrNull
+        when (name) {
+            "agent.status" -> {
+                val code = s("activity_code"); val text = s("activity_text")
+                if (code in setOf("idle", "online")) return
+                val kind = ToolClassifier.classify(text)
+                if (kind != null) emit(AgentEvent.ToolStarted(kind, text ?: "")) else emit(AgentEvent.Thinking(text ?: code?.replaceFirstChar { it.uppercase() }))
+                quietTurnEnd(30_000)
+            }
+            "task.status" -> {
+                val st = s("status")?.lowercase()
+                if (st in setOf("completed", "failed", "errored", "cancelled", "canceled")) {
+                    if (st != "completed") emit(AgentEvent.Failed("That didn't work"))
+                    quietTurnEnd(1500)
+                }
+            }
+            "delta.message_start" -> { s("message_id")?.let { replies[it] = StringBuilder() } }
+            "delta.text_append" -> {
+                val id = s("message_id") ?: return
+                val sb = replies.getOrPut(id) { StringBuilder() }
+                sb.append(s("text") ?: "")
+                emit(AgentEvent.Reply(sb.toString(), false, id))
+                quietTurnEnd(30_000)
+            }
+            "delta.message_done", "message.assistant" -> {
+                val id = s("message_id") ?: s("id")
+                val text = s("display_text") ?: id?.let { replies[it]?.toString() } ?: s("content") ?: ""
+                if (text.isBlank()) return
+                emit(AgentEvent.Reply(text, true, id))
+                if (looksLikeApproval(text)) emit(AgentEvent.NeedsApproval(text))
+                if (id != null && lastVoiceTurn && speakReplies()) speak(id)
+                quietTurnEnd(3000)
+            }
+        }
+    }
+
+    private fun quietTurnEnd(ms: Long) {
+        turnJob?.cancel()
+        turnJob = scope.launch { delay(ms); emit(AgentEvent.TurnDone) }
+    }
+
+    private fun speak(messageId: String) = scope.launch {
+        val l = link ?: return@launch
+        try {
+            val out = java.io.ByteArrayOutputStream()
+            l.streamTts(messageId).collect { out.write(it) }
+            if (out.size() > 0) { emit(AgentEvent.Speaking(true)); player(out.toByteArray()) }
+        } catch (e: Exception) { Log.w(TAG, "tts failed") }
+    }
+
+    override suspend fun sendText(text: String) {
+        val l = link ?: run { emit(AgentEvent.Failed("Not connected")); return }
+        lastVoiceTurn = false
+        emit(AgentEvent.Thinking("Thinking"))
+        val r = l.sendChat(text, chatId(), outputModality = "text")
+        if (!r.ok) emit(AgentEvent.Failed("Muse said ${r.status}"))
+    }
+
+    override suspend fun sendVoice(wav: ByteArray) {
+        val l = link ?: run { emit(AgentEvent.Failed("Not connected")); return }
+        lastVoiceTurn = true
+        emit(AgentEvent.Thinking("Thinking"))
+        val r = l.sendVoice(wav, chatId(), outputModality = if (speakReplies()) "voice" else "text")
+        if (!r.ok) emit(AgentEvent.Failed("Muse said ${r.status}"))
+    }
+
+    override suspend fun answerApproval(yes: Boolean) = sendText(if (yes) "Yes, go ahead." else "No, don't.")
+
+    companion object {
+        private const val TAG = "MuseProvider"
+        const val K_MAC = "mac"; const val K_NODE = "node_id"; const val K_SDK = "sdk_token"
+        const val K_ACCESS = "access_token"; const val K_REFRESH = "refresh_token"
+        const val K_API_V2 = "api_url_v2"; const val K_NOISE = "noise_host"; const val K_VM = "preferred_vm_id"
+
+        private val APPROVAL = Regex("\\b(should i|shall i|want me to|ok to|okay to|confirm|go ahead)\\b.*\\?\\s*$", RegexOption.IGNORE_CASE)
+        fun looksLikeApproval(text: String) = APPROVAL.containsMatchIn(text.trim())
+    }
+}
+
+object BuildInfo { const val VERSION = "0.1.0" }

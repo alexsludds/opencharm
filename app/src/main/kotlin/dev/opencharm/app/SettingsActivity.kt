@@ -1,0 +1,65 @@
+package dev.opencharm.app
+
+import android.app.Activity
+import android.graphics.Color
+import android.os.Bundle
+import android.text.InputType
+import android.view.Gravity
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.Switch
+import android.widget.TextView
+
+/** Settings on a round 466 px screen: pairing, tokens, voice, lights. */
+class SettingsActivity : Activity() {
+    private val app get() = application as CharmApp
+    private var ble: BleSetupServer? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(56, 70, 56, 90); setBackgroundColor(Color.BLACK)
+        }
+        fun title(t: String) = col.addView(TextView(this).apply { text = t; textSize = 15f; setTextColor(Color.WHITE); gravity = Gravity.CENTER; setPadding(0, 24, 0, 8) })
+        fun note(t: String) = TextView(this).apply { text = t; textSize = 12f; setTextColor(Color.parseColor("#9aa0a8")); gravity = Gravity.CENTER }.also { col.addView(it) }
+        fun field(hint: String, secret: Boolean = false, value: String? = null) = EditText(this).apply {
+            this.hint = hint; setText(value ?: ""); textSize = 13f; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY)
+            inputType = if (secret) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD else InputType.TYPE_CLASS_TEXT
+        }.also { col.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)) }
+        fun button(t: String, onClick: () -> Unit) = col.addView(Button(this).apply { text = t; setOnClickListener { onClick() } })
+        fun toggle(t: String, v: Boolean, set: (Boolean) -> Unit) = col.addView(Switch(this).apply {
+            text = t; isChecked = v; setTextColor(Color.WHITE); setOnCheckedChangeListener { _, c -> set(c) }
+        })
+
+        title("Muse")
+        val state = note(if (app.muse.paired) "Paired as ${app.muse.identity.nodeId}" else "Not paired")
+        val sdk = field("SDK token from gadgets.muse.ai", value = app.muse.sdkToken)
+        button("Save SDK token") { app.muse.sdkToken = sdk.text.toString(); state.text = "Saved" }
+        button("Pair with the Muse app") {
+            app.muse.sdkToken = sdk.text.toString().ifBlank { app.muse.sdkToken }
+            ble?.stop()
+            ble = BleSetupServer(this, app.muse) { s -> runOnUiThread { state.text = s } }.also { it.start() }
+        }
+        note("In the Muse app: Settings › Devices › Developer mode › Allow community devices, then add a device.")
+
+        title("Voice")
+        toggle("Listen when the screen wakes", app.settings.listenOnWake) { app.settings.listenOnWake = it }
+        toggle("Speak replies", app.settings.speakReplies) { app.settings.speakReplies = it }
+
+        title("Kasa lights")
+        note("At home the charm finds Kasa lights on Wi-Fi by itself. For control away from home, add your TP-Link login.")
+        val user = field("TP-Link email", value = app.store.get(Lights.K_USER))
+        val pass = field("Password", secret = true)
+        button("Save TP-Link login") { app.lights.saveLogin(user.text.toString(), pass.text.toString()); pass.setText(""); state.text = "Saved" }
+
+        title("")
+        button("Back to Kip") { finish() }
+        setContentView(ScrollView(this).apply { setBackgroundColor(Color.BLACK); addView(col) })
+    }
+
+    override fun onDestroy() { ble?.stop(); super.onDestroy() }
+}

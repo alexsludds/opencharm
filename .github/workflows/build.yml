@@ -1,0 +1,43 @@
+name: build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Check out Meta's Muse gadget SDK for the interop tests
+        uses: actions/checkout@v4
+        with:
+          repository: facebookincubator/muse-gadget-sdk
+          path: muse-gadget-sdk
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Python deps for the fake Muse VM
+        run: pip install cryptography websockets
+
+      - name: Protocol, Kip and Kasa tests
+        run: ./gradlew :muse-core:test :kip:test :kasa:test -DmuseSdk=$GITHUB_WORKSPACE/muse-gadget-sdk -Dpython=python
+
+      - name: Build the APK
+        run: ./gradlew :app:assembleRelease
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: opencharm-apk
+          path: app/build/outputs/apk/release/*.apk

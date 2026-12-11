@@ -1,0 +1,78 @@
+package dev.opencharm.app
+
+import android.app.Application
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.app.admin.DeviceAdminReceiver
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.os.IBinder
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+
+/** Holds the launcher's long-lived parts. */
+class CharmApp : Application() {
+    lateinit var store: SecureStore; private set
+    lateinit var settings: Settings; private set
+    lateinit var director: Director; private set
+    lateinit var timers: Timers; private set
+    lateinit var lights: Lights; private set
+    lateinit var muse: MuseProvider; private set
+    lateinit var player: ReplyPlayer; private set
+    lateinit var media: Media; private set
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+
+    val provider: AgentProvider get() = muse
+
+    override fun onCreate() {
+        super.onCreate()
+        store = SecureStore(this)
+        settings = Settings(this)
+        director = Director()
+        timers = Timers(this)
+        lights = Lights(this, store, settings)
+        player = ReplyPlayer(this) { director.onEvent(AgentEvent.Speaking(false)) }
+        muse = MuseProvider(this, store, CharmCommands(this), { settings.speakReplies }, { mp3 -> scope.launch { player.play(mp3) } })
+        media = Media(this) { playing, title -> director.setMusic(playing, title) }
+        media.start()
+        scope.launch { provider.events.collect { director.onEvent(it) } }
+        provider.start()
+        startService(Intent(this, CharmService::class.java))
+    }
+
+    fun ring(label: String) {
+        director.setAlarm(label)
+        Buzz.ring(this)
+        startActivity(Intent(this, LauncherActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    fun stopRinging() { Buzz.stop(this); director.setAlarm(null) }
+}
+
+/** Keeps the process, and so the Muse session, alive. */
+class CharmService : Service() {
+    override fun onCreate() {
+        super.onCreate()
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel("charm", "Charm", NotificationManager.IMPORTANCE_MIN))
+        val n = Notification.Builder(this, "charm").setContentTitle("Kip is here").setSmallIcon(android.R.drawable.star_on).build()
+        startForeground(1, n)
+    }
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_STICKY
+    override fun onBind(intent: Intent?): IBinder? = null
+}
+
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        // Application.onCreate already started everything; bring Kip up.
+        context.startActivity(Intent(context, LauncherActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+}
+
+/** Lets `dpm set-device-owner` make the charm a kiosk. */
+class AdminReceiver : DeviceAdminReceiver()

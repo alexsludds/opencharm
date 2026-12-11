@@ -36,3 +36,5 @@ val hasAndroidSdk = System.getenv("ANDROID_HOME") != null ||
     System.getenv("ANDROID_SDK_ROOT") != null ||
     file("local.properties").let { it.exists() && it.readText().contains("sdk.dir") }
 if (hasAndroidSdk) include(":app")
+// Without the SDK, type-check the app's Kotlin against Android 8.1's framework classes.
+else include(":appcheck")
