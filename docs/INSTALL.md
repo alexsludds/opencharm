@@ -1,0 +1,84 @@
+# Installing opencharm on the watch
+
+Tested target: LOKMAT APPLLP 4 Pro (Android 8.1, 466x466). Steps run from a Mac.
+
+## 1. Get the APK
+
+Download `opencharm-apk` from the latest green run on the
+[Actions tab](https://github.com/alexsludds/opencharm/actions) and unzip it.
+You get `app-release.apk`.
+
+## 2. Turn on ADB on the watch
+
+1. Settings > About > tap **Build number** seven times.
+2. Settings > Developer options > turn on **USB debugging**.
+3. Connect the charging cable to the Mac (the LOKMAT cradle carries data).
+
+On the Mac:
+
+```sh
+brew install android-platform-tools
+adb devices            # accept the prompt on the watch
+```
+
+## 3. Remove accounts (needed for device owner)
+
+`dpm set-device-owner` refuses if any account is signed in on the watch.
+Settings > Accounts: remove every account. You can add Google back after step 5.
+
+## 4. Install and make it the launcher
+
+```sh
+adb install -r app-release.apk
+adb shell dpm set-device-owner dev.opencharm.app/.AdminReceiver
+adb shell cmd notification allow_listener dev.opencharm.app/dev.opencharm.app.MediaListener
+adb shell pm grant dev.opencharm.app android.permission.RECORD_AUDIO
+adb shell pm grant dev.opencharm.app android.permission.ACCESS_COARSE_LOCATION
+adb shell cmd package set-home-activity dev.opencharm.app/.LauncherActivity
+```
+
+Press the crown. Kip should appear. Being device owner lets the launcher pin itself
+(kiosk mode), so the stock watch face can't take over.
+
+To undo everything:
+
+```sh
+adb shell dpm remove-active-admin dev.opencharm.app/.AdminReceiver
+adb uninstall dev.opencharm.app
+```
+
+## 5. Pair with Muse
+
+1. Hold the screen for 2 seconds to open settings.
+2. Paste your SDK token from gadgets.muse.ai (Community devices), or
+   tap **Pair with the Muse app**. The watch advertises as `MuseGadgetXXXXXX`.
+3. In the Muse app on the iPhone: Devices > Add community device, pick the watch.
+4. Kip waves when the link is up. Tap to talk.
+
+## 6. Lights
+
+In settings, enter your TP-Link (Kasa) login once. At home the watch talks to the
+plugs and bulbs directly on Wi-Fi; away from home it goes through the Kasa cloud.
+Ask Muse "turn off the living room lights".
+
+## 7. Podcasts and music
+
+```sh
+adb install pocketcasts.apk      # or install from the Play Store on the watch
+```
+
+Sign in to Pocket Casts on the watch so your queue syncs. Pair Bluetooth earbuds in
+Settings > Bluetooth (open settings with `adb shell am start -a android.settings.SETTINGS`
+while kiosk mode is on). When something is playing, Kip wears headphones and the
+crown pauses and resumes. Ask Muse to skip, go back 30 seconds, or play.
+
+If Pocket Casts misbehaves on 8.1, AntennaPod is a free fallback with the same controls.
+
+## Controls
+
+| Input | Does |
+| --- | --- |
+| Tap | Talk, or stop listening |
+| Tap left / right during "needs your yes" | Yes / No |
+| Crown | Pause/play when music is on, otherwise talk; "yes" on an approval |
+| Hold 2 s | Settings |
