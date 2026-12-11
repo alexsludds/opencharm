@@ -1,0 +1,38 @@
+pluginManagement {
+    repositories {
+        google {
+            content {
+                includeGroupByRegex("com\\.android.*")
+                includeGroupByRegex("com\\.google\\.android.*")
+                includeGroupByRegex("androidx.*")
+            }
+        }
+        mavenCentral()
+        gradlePluginPortal()
+    }
+    plugins {
+        kotlin("jvm") version "2.2.20"
+        kotlin("android") version "2.2.20"
+        id("com.android.application") version "8.13.0"
+    }
+}
+dependencyResolutionManagement {
+    repositories {
+        google {
+            content {
+                includeGroupByRegex("com\\.android.*")
+                includeGroupByRegex("com\\.google\\.android.*")
+                includeGroupByRegex("androidx.*")
+            }
+        }
+        mavenCentral()
+    }
+}
+rootProject.name = "opencharm"
+include(":muse-core")
+// The Android app needs the Android SDK. CI has it; a machine without it
+// still builds and tests the protocol modules.
+val hasAndroidSdk = System.getenv("ANDROID_HOME") != null ||
+    System.getenv("ANDROID_SDK_ROOT") != null ||
+    file("local.properties").let { it.exists() && it.readText().contains("sdk.dir") }
+if (hasAndroidSdk) include(":app")
