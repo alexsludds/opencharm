@@ -61,7 +61,17 @@ In settings, enter your TP-Link (Kasa) login once. At home the watch talks to th
 plugs and bulbs directly on Wi-Fi; away from home it goes through the Kasa cloud.
 Ask Muse "turn off the living room lights".
 
-## 7. Podcasts and music
+## 7. Tailscale (your NAS, from anywhere)
+
+Install Tailscale on the watch from the Play Store and sign in with your tailnet.
+Then make it always-on so the NAS is reachable whenever the watch has data:
+Settings > Network > VPN > Tailscale > turn on **Always-on VPN**
+(in kiosk mode, open settings with `adb shell am start -a android.settings.VPN_SETTINGS`).
+
+Use the NAS's Tailscale name (for example `http://nas:8096` with MagicDNS) in the apps
+below, so the same address works at home and away.
+
+## 8. Podcasts, music and audiobooks
 
 ```sh
 adb install pocketcasts.apk      # or install from the Play Store on the watch
@@ -73,6 +83,12 @@ while kiosk mode is on). When something is playing, Kip wears headphones and the
 crown pauses and resumes. Ask Muse to skip, go back 30 seconds, or play.
 
 If Pocket Casts misbehaves on 8.1, AntennaPod is a free fallback with the same controls.
+
+Music: install **Finamp** (native Jellyfin music app) and sign in to your Jellyfin
+server by its Tailscale name. Download albums for offline play.
+
+Audiobooks: install **Audiobookshelf** and sign in to your server the same way.
+The launcher's crown and voice controls work with both.
 
 ## Controls
 
