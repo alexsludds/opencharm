@@ -1117,6 +1117,7 @@ def pose_read(t):
     P['lookX'] = lerp(-.8, .8, u/.85) if u < .85 else lerp(.8, -.8, (u-.85)/.15)
     P['lookY'] = .15 + ln*.18; P['smile'] = .4
     fl = seg(tt, 4.4, 5.0); P['letter'] = dict(flip=ease(fl) if fl < 1 else 0.0)
+    P['lookY'] = lerp(P['lookY'], .15, ease(fl)); P['lookX'] = lerp(P['lookX'], -.8, ease(fl))
     P['armL'] = (-0.56, -1.12, 0.66); P['armR'] = (0.56, -1.12, 0.66)
     if fl > 0:
         k = math.sin(math.pi*fl); P['armR'] = (lerp(0.56, 0.1, k), -1.2, 0.66 + 0.35*k)
@@ -1156,7 +1157,7 @@ def pose_battlow(t):
     """Antenna flashes red, Kip droops sadly, a little sigh. 3 s loop."""
     P = base(); per = 3.0; tt = t % per; ph = tt/per*TAU
     P['sq'] = -0.05 + 0.02*math.sin(ph); P['y'] = 0.3
-    P['lean'] = 0.06*math.sin(ph*0.5 + 0.4)
+    P['lean'] = 0.06*math.sin(ph + 0.4)
     P['blink'] = 0.42 + 0.05*math.sin(ph); P['lookY'] = 0.6; P['lookX'] = -0.15
     P['smile'] = -0.55; P['ant'] = 0.55 + 0.08*math.sin(ph)
     sigh = math.sin(math.pi*seg(tt, 1.6, 2.4))
