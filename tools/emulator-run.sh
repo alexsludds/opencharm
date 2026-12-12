@@ -13,6 +13,11 @@ adb shell pm grant dev.opencharm.app android.permission.RECORD_AUDIO
 adb shell pm grant dev.opencharm.app android.permission.ACCESS_COARSE_LOCATION
 adb shell cmd notification allow_listener dev.opencharm.app/dev.opencharm.app.MediaListener || true
 
+# Start on Kip, not the stock home screen.
+adb shell cmd package set-home-activity dev.opencharm.app/.LauncherActivity || true
+adb shell am start -W -n dev.opencharm.app/.LauncherActivity
+sleep 4
+
 adb shell screenrecord --bit-rate 2000000 --time-limit 180 /sdcard/run.mp4 &
 REC=$!
 sleep 2

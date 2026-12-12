@@ -56,10 +56,12 @@ class LauncherScreensTest {
 
     @After fun stop() = scenario.close()
 
-    private fun shot(name: String) {
+    /** Saves a screenshot; returns false if the screen refused (a secure screen such as the PIN pad). */
+    private fun shot(name: String): Boolean {
         SystemClock.sleep(900) // let Kip's transition finish
-        val b: Bitmap = inst.uiAutomation.takeScreenshot()
+        val b: Bitmap = inst.uiAutomation.takeScreenshot() ?: return false
         File(shots, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        return true
     }
 
     private fun onMain(block: () -> Unit) = inst.runOnMainSync(block)
@@ -118,7 +120,7 @@ class LauncherScreensTest {
         // Tapping asks for a PIN first (none set yet: choose one).
         device.click(w / 2, h / 2)
         assertNotNull("tapping a code asks for a PIN", device.wait(Until.findObject(By.desc("PIN pad")), 3000))
-        shot("10-pin-pad")
+        assertFalse("the PIN pad blocks screenshots", shot("10-pin-pad"))
         device.pressBack()
 
         // Offline: a spoken command handled on the watch.
