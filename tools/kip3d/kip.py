@@ -542,7 +542,7 @@ class Kip:
         qcu = bpy.data.curves.new('QMark', 'FONT'); qcu.body = '?'; qcu.align_x = 'CENTER'; qcu.align_y = 'CENTER'
         qcu.size = 1.25; qcu.extrude = 0.06; qcu.bevel_depth = 0.02; qcu.bevel_resolution = 3
         self.qmark = bpy.data.objects.new('QMark', qcu); self.sc.collection.objects.link(self.qmark)
-        self.qmark.data.materials.append(emit_material('QYellow', '#ffb000', 1.6))
+        self.qmark.data.materials.append(emit_material('QYellow', '#ffc400', 0.85))
         self.qmark.parent = self.root; self.qmark.hide_render = True
         self.prop_sets = dict(letter=[self.letter] + list(self.letter.children_recursive),
                               cal=[self.cal] + list(self.cal.children_recursive),
