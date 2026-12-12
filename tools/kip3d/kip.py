@@ -566,7 +566,7 @@ class Kip:
         for poly in plug.data.polygons: poly.use_smooth = True
         boot = uvsphere('PlugBoot', (0, 0, 0.23), (0.06, 0.06, 0.08), grey, self.socket, seg=16, rings=8)
         self.cable = curve_obj('Cable', grey, 0.042)
-        spark = emit_material('Spark', '#1aff5c', 3.0)
+        spark = emit_material('Spark', '#00e62e', 1.1)
         self.sparks = [uvsphere(f'Spark{i}', (0, 0, 0), (0.08, 0.08, 0.08), spark, None, seg=12, rings=6) for i in range(3)]
         # charger puck on the floor, so the cable ends inside the picture
         bpy.ops.mesh.primitive_cylinder_add(radius=0.2, depth=0.1, vertices=32)
@@ -574,7 +574,7 @@ class Kip:
         puck.location = (1.72, -0.25, 0.05)
         bv = puck.modifiers.new('bv', 'BEVEL'); bv.width = 0.03; bv.segments = 3
         for poly in puck.data.polygons: poly.use_smooth = True
-        led = uvsphere('ChargerLED', (1.72, -0.45, 0.075), (0.03, 0.03, 0.02), emit_material('LED', '#1aff5c', 4.0), None, seg=12, rings=6)
+        led = uvsphere('ChargerLED', (1.72, -0.45, 0.075), (0.03, 0.03, 0.02), emit_material('LED', '#00e62e', 1.3), None, seg=12, rings=6)
         self.charger = [puck, led]
         self.cable_parts = [self.cable, plug, boot, puck, led] + self.sparks
 
