@@ -12,10 +12,14 @@ import android.service.notification.NotificationListenerService
 /**
  * Follows whatever is playing (Pocket Casts, a music app) through its media
  * session, so Kip can put on headphones and the crown can pause. Reading
- * other apps' sessions needs this listener enabled once:
+ * other apps' sessions, and plugins reading notifications (Signal), need this listener enabled once:
  * `adb shell cmd notification allow_listener dev.opencharm.app/dev.opencharm.app.MediaListener`.
  */
-class MediaListener : NotificationListenerService()
+class MediaListener : NotificationListenerService() {
+    private val host get() = (application as CharmApp).plugins
+    override fun onNotificationPosted(sbn: android.service.notification.StatusBarNotification) = host.onNotification(sbn)
+    override fun onNotificationRemoved(sbn: android.service.notification.StatusBarNotification) = host.onNotificationRemoved(sbn)
+}
 
 class Media(private val context: Context, private val onPlaying: (Boolean, String?) -> Unit) {
     private val msm = context.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager

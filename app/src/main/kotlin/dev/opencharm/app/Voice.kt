@@ -13,17 +13,22 @@ import java.nio.ByteOrder
 import kotlin.math.sqrt
 
 /**
- * Records one utterance at 16 kHz mono: starts on open, ends after a
- * stretch of silence once speech was heard, or at the length cap. Reports
- * a 0..1 level for Kip's listening animation.
+ * Records one utterance at 16 kHz mono while the talk button is held:
+ * [finish] keeps it, [cancel] throws it away, and the length cap sends it.
+ * Nothing listens unless a button is held; there is no wake word.
+ * Reports a 0..1 level for Kip's listening animation.
  */
 class VoiceRecorder(private val onLevel: (Double) -> Unit) {
     @Volatile private var cancelled = false
+    @Volatile private var finished = false
 
+    /** Stop and throw the audio away. */
     fun cancel() { cancelled = true }
+    /** Stop and keep the audio (the button was released). */
+    fun finish() { finished = true }
 
-    /** Blocks. Returns WAV bytes, or null if nothing was said. */
-    fun record(maxMs: Long = 15_000, silenceMs: Long = 1200, noSpeechMs: Long = 5000): ByteArray? {
+    /** Blocks until [finish], [cancel] or [maxMs]. Returns WAV bytes, or null if nothing was said. */
+    fun record(maxMs: Long = 60_000): ByteArray? {
         cancelled = false
         val rate = 16_000
         val min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
@@ -34,11 +39,10 @@ class VoiceRecorder(private val onLevel: (Double) -> Unit) {
         val bytes = ByteBuffer.allocate(frame.size * 2).order(ByteOrder.LITTLE_ENDIAN)
         var noise = 300.0
         var speech = false
-        var quietMs = 0L
         var elapsed = 0L
         rec.startRecording()
         try {
-            while (!cancelled && elapsed < maxMs) {
+            while (!cancelled && !finished && elapsed < maxMs) {
                 val n = rec.read(frame, 0, frame.size)
                 if (n <= 0) break
                 var sum = 0.0
@@ -50,9 +54,7 @@ class VoiceRecorder(private val onLevel: (Double) -> Unit) {
                 if (!speech) noise = noise * .95 + rms * .05
                 val loud = rms > maxOf(500.0, noise * 3)
                 onLevel((rms / 4000).coerceIn(0.0, 1.0))
-                if (loud) { speech = true; quietMs = 0 } else quietMs += 20
-                if (speech && quietMs >= silenceMs) break
-                if (!speech && elapsed >= noSpeechMs) break
+                if (loud) speech = true
             }
         } finally {
             rec.stop(); rec.release(); onLevel(0.0)
