@@ -4,7 +4,7 @@ It mirrors the launcher's playback rules (see CLIPS / STATES):
   * every state maps to a clip; looping clips loop, one-shot clips play once then hand over
   * entering a glasses state from a non-glasses state plays glasses_on first;
     leaving one plays glasses_off first; calendar plays cal_in before the cal loop
-  * clip changes crossfade over 0.38 s, the same blend the 2D renderer uses
+  * state changes cut with a squash and spring (0.125 s duck, 0.34 s spring), like Kip3D.kt
   * the face: true black, round 466 px screen, dim bezel ring, clock on top, status line under Kip
 
 Usage (from tools/kip3d, frames in out_watch/<clip>/fNNNN.png with alpha):
@@ -15,7 +15,9 @@ import argparse, glob, os, subprocess, sys
 from PIL import Image, ImageDraw, ImageFont
 
 FPS = 24
-BLEND = 0.38
+DUCK = 0.125
+SPRING = 0.34
+FEET = 0.80
 SIZE = 466
 
 # clip name, loops?, uses glasses?
@@ -40,6 +42,9 @@ STATES = {
     'nudge': (['notify', 'idle'], 'Something for you'), 'battlow': (['battlow'], 'Battery low'),
     'charge': (['charge'], 'Charging'), 'offline': (['offline'], 'No signal'),
     'error': (['error'], 'Something broke'), 'rest': (['rest'], ''), 'ambient': (['rest'], ''),
+    'call': (['speak'], 'On a call'), 'music': (['idle'], 'Now playing'), 'weather': (['idle'], 'Weather'),
+    'nav': (['think'], 'Finding the way'), 'timer': (['think'], 'Timer'), 'alarm': (['wake'], "Time's up"),
+    'auth': (['confused'], 'Sign in needed'), 'mute': (['rest'], 'Mic off'),
 }
 
 class Clip:
@@ -63,14 +68,16 @@ def font(px):
         if os.path.exists(f): return ImageFont.truetype(f, px)
     return ImageFont.load_default()
 
-def face(sprite, status, clock, f_clock, f_status):
+def face(sprite, status, clock, f_clock, f_status, sq=0.0):
     s = SIZE; img = Image.new('RGBA', (s, s), (0, 0, 0, 255)); d = ImageDraw.Draw(img)
     u = s/200
     d.ellipse([(100-94)*u, (100-94)*u, (100+94)*u, (100+94)*u], outline=(21, 21, 21, 255), width=max(2, int(3*u)))
     d.text((100*u, 22*u), clock, fill=(207, 207, 207, 255), font=f_clock, anchor='mm')
     if sprite is not None:
-        h = int(160*u); sp = sprite.resize((h, h), Image.LANCZOS)
-        img.alpha_composite(sp, (int(100*u - h/2), int(96*u - h/2)))
+        h = int(160*u); w = int(h*(1+0.6*sq)); hh = int(h*(1-sq))
+        sp = sprite.resize((w, hh), Image.LANCZOS)
+        top = int(96*u - h/2); feet = top + h*FEET
+        img.alpha_composite(sp, (int(100*u - w/2), int(feet - hh*FEET)))
     if status: d.text((100*u, 177*u), status, fill=(233, 233, 233, 255), font=f_status, anchor='mm')
     mask = Image.new('L', (s, s), 0); ImageDraw.Draw(mask).ellipse([0, 0, s-1, s-1], fill=255)
     out = Image.new('RGB', (s, s), (0, 0, 0)); out.paste(img.convert('RGB'), (0, 0), mask)
@@ -101,16 +108,20 @@ def main():
     f_clock = font(int(9*SIZE/200)); f_status = font(int(8.5*SIZE/200))
     tmp = a.out + '.frames'; os.makedirs(tmp, exist_ok=True)
     n = 0; prev = None
+    import math
     for idx, (name, length, status) in enumerate(segs):
         clip = get(name); frames = int(round(length*FPS))
+        oneshot_in = idx > 0 and not CLIPS[segs[idx-1][0]][0]   # one-shots hand over without a cut
+        if prev is not None and not oneshot_in:
+            pc, pt = prev
+            for i in range(int(DUCK*FPS)):
+                k = i/(DUCK*FPS)
+                face(pc.frame(pt + i/FPS), status, a.clock, f_clock, f_status, 0.18*k*k).save(os.path.join(tmp, f'{n:05d}.png')); n += 1
         for i in range(frames):
-            t = i/FPS
-            sp = clip.frame(t)
-            if prev is not None and t < BLEND:
-                k = t/BLEND; k = 2*k*k if k < .5 else 1-((-2*k+2)**2)/2
-                pc, pt = prev
-                sp = Image.blend(pc.frame(pt + t), sp, k)
-            face(sp, status, a.clock, f_clock, f_status).save(os.path.join(tmp, f'{n:05d}.png')); n += 1
+            t = i/FPS; sq = 0.0
+            if prev is not None and not oneshot_in and t < SPRING:
+                k = t/SPRING; sq = 0.18*(1-k)*math.cos(k*7)*(1-k)
+            face(clip.frame(t), status, a.clock, f_clock, f_status, sq).save(os.path.join(tmp, f'{n:05d}.png')); n += 1
         prev = (clip, length)
     subprocess.run(['ffmpeg', '-nostdin', '-y', '-loglevel', 'error', '-framerate', str(FPS), '-i', os.path.join(tmp, '%05d.png'),
                     '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-crf', '18', a.out], check=True)
