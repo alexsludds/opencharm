@@ -18,7 +18,7 @@ bins = [0, 1.5, 3, 6, 1e9]
 cmap = ListedColormap(['#cce3fd', '#84b9f3', '#2370cd', '#0e3d7e']); norm = BoundaryNorm(bins, 4)
 fig, axes = plt.subplots(1, 2, figsize=(17, 8.6), dpi=130)
 for ax, key, title in [(axes[0], 'before', 'Before: cut straight to the next clip'),
-                       (axes[1], 'after', 'After: bridges (⚡ = instant squash cut)')]:
+                       (axes[1], 'after', 'After: through the bridge clips')]:
     import numpy as np
     M = np.full((len(srcs), len(cols)), np.nan)
     for r in rows:
