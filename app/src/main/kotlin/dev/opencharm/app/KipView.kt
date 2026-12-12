@@ -25,7 +25,7 @@ class KipView(context: Context) : View(context) {
     @Volatile var status: String? = null
     @Volatile var subtitle: String = ""
     var running = true
-        set(v) { field = v; if (v) invalidate() }
+        set(v) { field = v; if (v) invalidate() else { lastFrameNs = 0L; Telemetry.on("anim", false) } }
 
     val state: KipState get() = renderer.state
 
@@ -38,7 +38,10 @@ class KipView(context: Context) : View(context) {
 
     private fun now() = SystemClock.uptimeMillis() / 1000.0
 
+    private var lastFrameNs = 0L
+
     override fun onDraw(canvas: Canvas) {
+        val t0 = System.nanoTime()
         val size = minOf(width, height).toDouble()
         canvas.save()
         canvas.translate(((width - size) / 2).toFloat(), ((height - size) / 2).toFloat())
@@ -55,10 +58,23 @@ class KipView(context: Context) : View(context) {
             kip3d.draw(canvas, dst, now(), if (id == "ambient") 0.42f else 1f, States.glowOverride)
         }
         canvas.restore()
+        frameStats(t0)
         if (!running) return
         when {
             renderer.state.id == "ambient" -> postInvalidateDelayed(250)
             else -> postInvalidateOnAnimation()
         }
+    }
+
+    /** Frame time and drops for the battery and performance log. */
+    private fun frameStats(t0: Long) {
+        val end = System.nanoTime()
+        val ambient = renderer.state.id == "ambient"
+        Telemetry.on("anim", running && !ambient)
+        if (lastFrameNs != 0L && running) {
+            val vsync = 1000.0 / (display?.refreshRate?.takeIf { it > 1f } ?: 60f)
+            Telemetry.frame((t0 - lastFrameNs) / 1e6, (end - t0) / 1e6, if (ambient) 250.0 else vsync)
+        }
+        lastFrameNs = if (running) t0 else 0L
     }
 }

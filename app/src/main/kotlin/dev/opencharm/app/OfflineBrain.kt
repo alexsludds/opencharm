@@ -1,0 +1,80 @@
+package dev.opencharm.app
+
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
+import dev.opencharm.intents.LocalIntent
+import dev.opencharm.intents.LocalIntents
+import dev.opencharm.kip.States
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * Kip without the agent: when there's no signal, Muse isn't paired, or
+ * "Offline only" is on, a squeeze is transcribed on the watch and handled
+ * here (timers, lights on home Wi-Fi, music and podcasts, the time, battery,
+ * reading messages), with answers spoken by the watch's own voice.
+ */
+class OfflineBrain(private val app: CharmApp) {
+    val active: Boolean get() = app.settings.offlineOnly ||
+        app.director.conn == Conn.OFFLINE || app.director.conn == Conn.UNPAIRED || app.director.conn == Conn.AUTH_NEEDED
+
+    /** Squeeze started: listen on the watch. Returns false if the watch can't transcribe. */
+    fun startHold(): Boolean {
+        if (!app.voice.canDictate) return false
+        app.voice.stopSpeaking()
+        app.director.startListening()
+        app.voice.dictate(
+            onLevel = { app.director.onEvent(AgentEvent.Listening(it)) },
+            onText = { text -> app.director.cancelListening(); app.scope.launch { handle(text) } },
+            onFail = { why -> app.director.cancelListening(); app.director.show(States.confused, why, 2500) },
+        )
+        return true
+    }
+
+    fun endHold(keep: Boolean) {
+        if (keep) app.voice.stopDictation() else { app.voice.cancelDictation(); app.director.cancelListening() }
+    }
+
+    suspend fun handle(text: String) {
+        val intent = LocalIntents.parse(text)
+        val (state, reply) = try { run(intent) } catch (e: Exception) { States.error to (e.message ?: "That didn't work") }
+        app.director.show(state, reply)
+        if (app.settings.speakReplies && !app.settings.quiet) app.voice.speak(reply)
+    }
+
+    private suspend fun run(i: LocalIntent?): Pair<dev.opencharm.kip.KipState, String> = when (i) {
+        is LocalIntent.Timer -> {
+            if (!app.plugins.isOn("timers")) States.confused to "Timers are turned off"
+            else { app.timers.start(i.seconds, i.label); States.timer to "Timer set for ${LocalIntents.say(i.seconds)}" }
+        }
+        LocalIntent.CancelTimer -> { app.timers.cancel(); app.stopRinging(); app.director.setTimer(null, ""); States.done to "Timer cancelled" }
+        is LocalIntent.Lights -> {
+            val want = i.name
+            if (want == null) { val n = app.lights.setAll(i.on); States.home to if (n == 0) "No lights found" else "Lights ${if (i.on) "on" else "off"}" }
+            else { val name = app.lights.set(want, i.on); States.home to "$name ${if (i.on) "on" else "off"}" }
+        }
+        is LocalIntent.Media -> {
+            when (i.action) { "play" -> app.media.play(); "pause" -> app.media.pause(); "next" -> app.media.next()
+                "forward" -> app.media.seekBy(i.seconds); "back" -> app.media.seekBy(-i.seconds) }
+            States.music to when (i.action) { "play" -> "Playing"; "pause" -> "Paused"; "next" -> "Skipped"
+                "forward" -> "Forward ${LocalIntents.say(i.seconds)}"; else -> "Back ${LocalIntents.say(i.seconds)}" }
+        }
+        LocalIntent.Time -> States.idle to "It's " + SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date())
+        LocalIntent.Battery -> {
+            val b = app.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val pct = b?.let { 100 * it.getIntExtra(BatteryManager.EXTRA_LEVEL, 0) / it.getIntExtra(BatteryManager.EXTRA_SCALE, 100) } ?: 0
+            States.charge to "Battery is at $pct percent"
+        }
+        LocalIntent.ReadMessages -> {
+            val a = app.plugins.current
+            if (a != null && a.plugin is MessagingPlugin) { app.plugins.tap(); States.read to "Reading it" }
+            else States.read to "No new messages"
+        }
+        LocalIntent.Quiet -> { app.settings.quiet = true; app.director.setDnd(true); States.sleep to "Quiet mode on" }
+        LocalIntent.Help -> States.idle to "Offline I can do timers, lights, music, the time and messages"
+        null -> States.confused to if (app.settings.offlineOnly) "I can't do that offline" else "No signal, so I can only do simple things"
+    }
+}

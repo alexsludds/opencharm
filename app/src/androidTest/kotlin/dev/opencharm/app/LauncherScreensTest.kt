@@ -1,0 +1,132 @@
+package dev.opencharm.app
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
+import android.graphics.Bitmap
+import android.os.Process
+import android.os.SystemClock
+import android.service.notification.StatusBarNotification
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Direction
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+/**
+ * Drives the launcher on the round test emulator: Kip, the swipe-up panel,
+ * plugin pages, Signal / WhatsApp / code alerts and an offline command.
+ * Saves a screenshot of each step to the app's files/screens folder, which
+ * CI pulls and publishes.
+ */
+@RunWith(AndroidJUnit4::class)
+class LauncherScreensTest {
+    private val inst = InstrumentationRegistry.getInstrumentation()
+    private val ctx: Context get() = inst.targetContext
+    private val app get() = ctx.applicationContext as CharmApp
+    private val device = UiDevice.getInstance(inst)
+    private lateinit var scenario: ActivityScenario<LauncherActivity>
+    private val shots = File(ctx.getExternalFilesDir(null), "screens").apply { mkdirs() }
+
+    @Before fun start() {
+        // The command only runs if its output is read to the end.
+        for (p in listOf("RECORD_AUDIO", "ACCESS_COARSE_LOCATION")) {
+            android.os.ParcelFileDescriptor.AutoCloseInputStream(inst.uiAutomation.executeShellCommand("pm grant ${ctx.packageName} android.permission.$p")).use { it.readBytes() }
+        }
+        // The emulator has no sound card, and its Pico voice crashes when asked to speak.
+        app.settings.setFlag("plugin.signal.readAloud", false)
+        app.settings.setFlag("plugin.whatsapp.readAloud", false)
+        app.settings.speakReplies = false
+        scenario = ActivityScenario.launch(LauncherActivity::class.java)
+        SystemClock.sleep(2500)
+    }
+
+    @After fun stop() = scenario.close()
+
+    /** Saves a screenshot; returns false if the screen refused (a secure screen such as the PIN pad). */
+    private fun shot(name: String): Boolean {
+        SystemClock.sleep(900) // let Kip's transition finish
+        val b: Bitmap = inst.uiAutomation.takeScreenshot() ?: return false
+        File(shots, "$name.png").outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        return true
+    }
+
+    private fun onMain(block: () -> Unit) = inst.runOnMainSync(block)
+
+    private fun sbn(pkg: String, title: String, text: String, key: Int): StatusBarNotification {
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel("t", "t", NotificationManager.IMPORTANCE_DEFAULT))
+        val n = Notification.Builder(ctx, "t").setContentTitle(title).setContentText(text)
+            .setCategory(Notification.CATEGORY_MESSAGE).setSmallIcon(android.R.drawable.star_on).build()
+        @Suppress("DEPRECATION")
+        return StatusBarNotification(pkg, pkg, key, null, Process.myUid(), Process.myPid(), 0, n, Process.myUserHandle(), System.currentTimeMillis())
+    }
+
+    @Test fun walkThroughScreens() {
+        shot("01-kip-idle")
+
+        // Swipe up from the lower half opens the panel.
+        val w = device.displayWidth; val h = device.displayHeight
+        device.swipe(w / 2, (h * .85).toInt(), w / 2, (h * .35).toInt(), 12)
+        assertNotNull("panel opens", device.wait(Until.findObject(By.text("Plugins")), 3000))
+        shot("02-panel")
+        device.findObject(By.text("Plugins")).click()
+        assertNotNull(device.wait(Until.findObject(By.text("WhatsApp")), 3000))
+        shot("03-plugins")
+        device.findObject(By.text("Signal")).click()
+        assertNotNull(device.wait(Until.findObject(By.text("Read aloud on tap")), 3000))
+        shot("04-signal-settings")
+        device.pressBack(); device.pressBack()
+        assertNotNull(device.wait(Until.findObject(By.text("Plugins")), 3000))
+        // Brain is further down the panel: scroll to it.
+        val brain = device.findObject(By.scrollable(true)).scrollUntil(Direction.DOWN, Until.findObject(By.text("Brain")))
+        assertNotNull("Brain row reachable by scrolling", brain)
+        shot("05-panel-scrolled")
+        brain.click()
+        assertNotNull(device.wait(Until.findObject(By.text("Offline only")), 3000))
+        shot("06-brain")
+        device.pressBack(); device.pressBack()
+        assertTrue("panel closes", device.wait(Until.gone(By.text("Plugins")), 3000))
+
+        // A Signal message: Kip holds up the letter, antenna in Signal blue.
+        onMain { app.plugins.onNotification(sbn("org.thoughtcrime.securesms", "Sam", "still on for 7?", 1)) }
+        shot("07-signal-message")
+        assertTrue(app.director.face.value.status!!.startsWith("Sam:"))
+        onMain { app.plugins.tap() } // seen
+
+        onMain { app.plugins.onNotification(sbn("com.whatsapp", "Jo", "running 10 min late", 2)) }
+        shot("08-whatsapp-message")
+        onMain { app.plugins.tap() }
+
+        // A texted code: the alert names the sender, never the digits.
+        onMain { app.plugins.onNotification(sbn("com.google.android.apps.messaging", "Bank", "Your verification code is 482913", 3)) }
+        shot("09-code-alert")
+        val status = app.director.face.value.status!!
+        assertEquals("Code from Bank", status)
+        assertFalse(status.contains("482913"))
+        // Tapping asks for a PIN first (none set yet: choose one).
+        device.click(w / 2, h / 2)
+        assertNotNull("tapping a code asks for a PIN", device.wait(Until.findObject(By.desc("PIN pad")), 3000))
+        assertFalse("the PIN pad blocks screenshots", shot("10-pin-pad"))
+        device.pressBack()
+
+        // Offline: a spoken command handled on the watch.
+        runBlocking { app.offline.handle("set a timer for 5 minutes") }
+        shot("11-offline-timer")
+        assertNotNull(app.timers.running)
+        onMain { app.timers.cancel(); app.director.setTimer(null, "") }
+    }
+}

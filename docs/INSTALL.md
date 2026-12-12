@@ -1,5 +1,21 @@
 # Installing opencharm on the watch
 
+## Quick way: one command
+
+Turn on USB debugging on the watch (Settings > About > tap Build number 7 times,
+then Developer options > USB debugging), put it on the cradle, and paste this into
+Terminal on your Mac:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/alexsludds/opencharm/main/tools/setup.sh | bash
+```
+
+It installs adb if needed, installs the latest release (checksum checked), makes
+Kip device owner and the home screen, grants permissions, checks for an offline
+voice, and installs Tailscale. Run it again any time; finished steps are skipped.
+The manual steps below do the same thing by hand.
+
+
 Tested target: LOKMAT APPLLP 4 Pro (Android 8.1, 466x466). Steps run from a Mac.
 
 ## 1. Get the APK
@@ -143,3 +159,21 @@ as a device; a prompt shows Kip's sign, and after the PIN the app opens to appro
 | Swipe up | The panel: toggles, brightness, volume, plugins, updates, settings |
 | Quick crown press with a message up | Read it aloud |
 | Hold the crown with a message up | Dictate a reply (sent after 3 s; tap to cancel) |
+
+## Battery and performance log
+
+Kip keeps a small local log of battery level, charge state, temperature and current, how long
+each feature was active (screen, animation, mic, speech, music), Kip's frame rate and dropped
+frames, CPU, memory and data use. It samples once a minute with the screen on and every 15
+minutes with it off, never wakes the watch to do it, and keeps 30 days. It holds no message
+text, names or codes. The panel's Updates page shows battery used per hour.
+
+To audit it, plug the watch into the Mac and run:
+
+```
+tools/telemetry.sh
+```
+
+That pulls the log plus Android's own battery stats (per-app CPU, wake locks, radio), frame
+stats and memory into a `telemetry-<date>` folder and prints a summary. Add `--reset` to reset
+Android's battery stats afterwards, so the next pull covers a clean period.
