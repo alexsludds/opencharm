@@ -178,7 +178,8 @@ class LauncherActivity : Activity(), PluginUi {
         }
         if (panel.isOpen && keyCode != KeyEvent.KEYCODE_VOLUME_UP && keyCode != KeyEvent.KEYCODE_VOLUME_DOWN) {
             // The panel's Talk button page takes the next key; otherwise the crown closes the panel.
-            if (event.repeatCount == 0) panel.capturingKey?.invoke(keyCode) ?: panel.close()
+            // Back steps out one page; any other button closes the panel.
+            if (event.repeatCount == 0) panel.capturingKey?.invoke(keyCode) ?: if (keyCode == KeyEvent.KEYCODE_BACK) panel.back() else panel.close()
             keyClaimed = true
             return true
         }
