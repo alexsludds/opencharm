@@ -46,6 +46,10 @@ class LauncherScreensTest {
         for (p in listOf("RECORD_AUDIO", "ACCESS_COARSE_LOCATION")) {
             android.os.ParcelFileDescriptor.AutoCloseInputStream(inst.uiAutomation.executeShellCommand("pm grant ${ctx.packageName} android.permission.$p")).use { it.readBytes() }
         }
+        // The emulator has no sound card, and its Pico voice crashes when asked to speak.
+        app.settings.setFlag("plugin.signal.readAloud", false)
+        app.settings.setFlag("plugin.whatsapp.readAloud", false)
+        app.settings.speakReplies = false
         scenario = ActivityScenario.launch(LauncherActivity::class.java)
         SystemClock.sleep(2500)
     }
@@ -113,7 +117,7 @@ class LauncherScreensTest {
         assertFalse(status.contains("482913"))
         // Tapping asks for a PIN first (none set yet: choose one).
         device.click(w / 2, h / 2)
-        SystemClock.sleep(600)
+        assertNotNull("tapping a code asks for a PIN", device.wait(Until.findObject(By.desc("PIN pad")), 3000))
         shot("10-pin-pad")
         device.pressBack()
 

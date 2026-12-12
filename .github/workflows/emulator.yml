@@ -56,7 +56,7 @@ jobs:
         run: |
           [ -f screens/run.mp4 ] || exit 0
           sudo apt-get install -y -qq ffmpeg >/dev/null
-          ffmpeg -loglevel error -y -i screens/run.mp4 -vf "fps=10,scale=300:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96[p];[b][p]paletteuse" screens/run.gif
+          ffmpeg -loglevel error -y -i screens/run.mp4 -vf "fps=8,scale=240:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96[p];[b][p]paletteuse" screens/run.gif
           ls -la screens
 
       - name: Screenshots in the log (for reviewers without artifact access)
@@ -65,7 +65,7 @@ jobs:
           for f in screens/*.png screens/run.gif; do
             [ -f "$f" ] || continue
             echo "=== SCREEN $(basename "$f")"
-            python3 -c "import base64,sys; print(base64.b64encode(open(sys.argv[1],'rb').read()).decode())" "$f"
+            base64 -w 76 "$f"
             echo "=== END"
           done
 

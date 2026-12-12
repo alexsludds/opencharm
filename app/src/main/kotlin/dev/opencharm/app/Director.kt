@@ -126,8 +126,9 @@ class Director {
             tool != null -> Face(stateFor(tool!!.first), short(tool!!.second))
             thinking != null -> Face(States.think, short(thinking!!))
             reply != null -> Face(States.speak, short(reply!!))
-            alert != null -> Face(alert!!.first, short(alert!!.second, 34))
+            // A fresh answer shows first; the plugin's alert comes back when it ends.
             flash != null -> Face(flash!!.first, flash!!.second)
+            alert != null -> Face(alert!!.first, short(alert!!.second, 34))
             updating != null -> Face(States.task, updating!!.second)
             conn == Conn.AUTH_NEEDED || conn == Conn.UNPAIRED -> Face(States.auth, if (conn == Conn.UNPAIRED) "Pair me in the Muse app" else "Sign in needed")
             conn == Conn.OFFLINE -> Face(States.offline, connDetail.ifBlank { "No signal" })

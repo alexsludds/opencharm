@@ -209,7 +209,7 @@ class Panel(private val activity: LauncherActivity) : FrameLayout(activity) {
     }
 
     private fun brain() = page("Brain") {
-        addView(row(app.provider.name, connText(), dot = GREEN))
+        addView(row(app.provider.name, connText(), dot = if (app.director.conn == Conn.ONLINE) GREEN else if (app.director.conn == Conn.CONNECTING) AMBER else RED))
         addView(row("Claude", "Coming later").apply { alpha = .45f })
         addView(row("OpenAI", "Coming later").apply { alpha = .45f })
         addView(row("Offline only", "Never use the agent; timers, lights, music and messages work on the watch",
