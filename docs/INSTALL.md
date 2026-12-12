@@ -1,5 +1,21 @@
 # Installing opencharm on the watch
 
+## Quick way: one command
+
+Turn on USB debugging on the watch (Settings > About > tap Build number 7 times,
+then Developer options > USB debugging), put it on the cradle, and paste this into
+Terminal on your Mac:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/alexsludds/opencharm/main/tools/setup.sh | bash
+```
+
+It installs adb if needed, installs the latest release (checksum checked), makes
+Kip device owner and the home screen, grants permissions, checks for an offline
+voice, and installs Tailscale. Run it again any time; finished steps are skipped.
+The manual steps below do the same thing by hand.
+
+
 Tested target: LOKMAT APPLLP 4 Pro (Android 8.1, 466x466). Steps run from a Mac.
 
 ## 1. Get the APK
