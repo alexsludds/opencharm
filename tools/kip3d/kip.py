@@ -1434,6 +1434,7 @@ def register_bridges():
             POSES[f'{c}__out{i}'] = bridge_out(c, te); out[f'{c}__out{i}'] = BRIDGE_FRAMES
     return out
 BRIDGES = register_bridges()
+CLIP_DURS = dict(LOOPS, glasses_on=1.9, glasses_off=1.15, cal_in=1.4, notify=4.4)
 
 def main():
     ap = argparse.ArgumentParser()
@@ -1477,22 +1478,33 @@ def main():
     elif a.mode == 'tips':
         # Antenna ball position in each exported frame (every --step'th frame, as export_assets.py), no rendering.
         # Writes x y r per line, as fractions of the frame (origin top-left), for tinting the status light.
+        # --pose ALL writes <outdir>/<clip>/tips.txt for every clip and bridge folder that exists there.
         from bpy_extras.object_utils import world_to_camera_view
         kip.set_camera(a.view); r = kip.sc.render; r.resolution_x = r.resolution_y = a.res
-        n = int(a.dur*a.fps); ant = Antenna(); th = 0; sub = 4; dt = 1/(a.fps*sub)
-        fn = POSES[a.pose]; dg = bpy.context.evaluated_depsgraph_get(); lines = []
-        for i in range(120): th = ant.step(fn(a.t0 - 2 + i/60), 1/60)
-        for f in range(n):
-            t = a.t0 + f/a.fps
-            for j in range(sub): th = ant.step(fn(t + j*dt), dt)
-            if f % a.step: continue
-            P = fn(t); kip.apply(P, th); dg.update()
-            m = kip.ball.matrix_world; c = m.translation
-            cam = kip.sc.camera
-            edge = c + cam.matrix_world.to_3x3().normalized() @ Vector((0.155*m.to_scale().x, 0, 0))
-            pc = world_to_camera_view(kip.sc, cam, c); pe = world_to_camera_view(kip.sc, cam, edge)
-            lines.append(f'{pc.x:.4f} {1-pc.y:.4f} {abs(pe.x-pc.x):.4f}')
-        with open(a.out, 'w') as fh: fh.write('\n'.join(lines) + '\n')
+        cam = kip.sc.camera; dg = bpy.context.evaluated_depsgraph_get()
+        def track(name, dur):
+            n = int(dur*a.fps); ant = Antenna(); th = 0; sub = 4; dt = 1/(a.fps*sub)
+            fn = POSES[name]; lines = []
+            for i in range(120): th = ant.step(fn(a.t0 - 2 + i/60), 1/60)
+            for f in range(n):
+                t = a.t0 + f/a.fps
+                for j in range(sub): th = ant.step(fn(t + j*dt), dt)
+                if f % a.step: continue
+                P = fn(t); kip.apply(P, th); dg.update()
+                m = kip.ball.matrix_world; c = m.translation
+                edge = c + cam.matrix_world.to_3x3().normalized() @ Vector((0.155*m.to_scale().x, 0, 0))
+                pc = world_to_camera_view(kip.sc, cam, c); pe = world_to_camera_view(kip.sc, cam, edge)
+                lines.append(f'{pc.x:.4f} {1-pc.y:.4f} {abs(pe.x-pc.x):.4f}')
+            return '\n'.join(lines) + '\n'
+        if a.pose == 'ALL':
+            jobs = dict(CLIP_DURS); jobs.update({b: BRIDGE_FRAMES/24 + 0.01 for b in BRIDGES})
+            for name, dur in jobs.items():
+                d = os.path.join(a.outdir, name)
+                if os.path.isdir(d):
+                    with open(os.path.join(d, 'tips.txt'), 'w') as fh: fh.write(track(name, dur))
+                    print('tips', name, flush=True)
+        else:
+            with open(a.out, 'w') as fh: fh.write(track(a.pose, a.dur))
     else:
         kip.set_camera(a.view)
         os.makedirs(a.outdir, exist_ok=True)
