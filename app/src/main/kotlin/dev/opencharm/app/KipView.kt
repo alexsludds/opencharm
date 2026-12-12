@@ -58,8 +58,6 @@ class KipView(context: Context) : View(context) {
         if (!running) return
         when {
             renderer.state.id == "ambient" -> postInvalidateDelayed(250)
-            // The 3D clips are 12 fps; no need to redraw at the display rate.
-            kip3d.covers(renderer.state.id) -> postInvalidateDelayed(1000L / 24)
             else -> postInvalidateOnAnimation()
         }
     }

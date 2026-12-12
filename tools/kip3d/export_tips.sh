@@ -1,7 +1,7 @@
 #!/bin/bash
 # Usage: bash export_tips.sh <assets dir> [python]
 # Writes <assets>/<clip>/tips.txt: the antenna ball's x y radius (fractions of the frame, origin top-left)
-# for each exported 12 fps frame, computed from the rig without rendering. The launcher uses it to tint
+# for each exported 24 fps frame, computed from the rig without rendering. The launcher uses it to tint
 # the status light with a plugin's colour (Signal blue, WhatsApp green, ...).
 set -e
 cd "$(dirname "$0")"

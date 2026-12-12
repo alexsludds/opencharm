@@ -1305,7 +1305,7 @@ def main():
     ap.add_argument('--spp', type=int, default=128); ap.add_argument('--start', type=int, default=0)
     ap.add_argument('--end', type=int, default=-1); ap.add_argument('--fps', type=int, default=24)
     ap.add_argument('--t0', type=float, default=0.6); ap.add_argument('--dur', type=float, default=3.8)
-    ap.add_argument('--transparent', action='store_true'); ap.add_argument('--status', default='idle'); ap.add_argument('--gpu', action='store_true'); ap.add_argument('--lite', action='store_true')
+    ap.add_argument('--transparent', action='store_true'); ap.add_argument('--status', default='idle'); ap.add_argument('--gpu', action='store_true'); ap.add_argument('--lite', action='store_true'); ap.add_argument('--step', type=int, default=1)
     a = ap.parse_args()
     global LITE
     LITE = a.lite
@@ -1334,7 +1334,7 @@ def main():
         kip.set_status(*(P['status'] or st))
         kip.render(a.out, a.res, a.spp)
     elif a.mode == 'tips':
-        # Antenna ball position in each exported frame (every 2nd frame at 24 fps = 12 fps), no rendering.
+        # Antenna ball position in each exported frame (every --step'th frame, as export_assets.py), no rendering.
         # Writes x y r per line, as fractions of the frame (origin top-left), for tinting the status light.
         from bpy_extras.object_utils import world_to_camera_view
         kip.set_camera(a.view); r = kip.sc.render; r.resolution_x = r.resolution_y = a.res
@@ -1344,7 +1344,7 @@ def main():
         for f in range(n):
             t = a.t0 + f/a.fps
             for j in range(sub): th = ant.step(fn(t + j*dt), dt)
-            if f % 2: continue
+            if f % a.step: continue
             P = fn(t); kip.apply(P, th); dg.update()
             m = kip.ball.matrix_world; c = m.translation
             cam = kip.sc.camera

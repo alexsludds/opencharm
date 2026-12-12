@@ -19,6 +19,7 @@ import java.util.concurrent.ConcurrentHashMap
  * Frames live in assets/kip3d/<clip>/NNN.webp at [FPS] with alpha. Android 8.1 cannot play
  * animated WebP, so this is a small frame player: a background thread decodes the next few
  * frames ahead and keeps only those in memory (about 400 KB per 320 px frame).
+ * Clips run at 24 fps; export_assets.py --step and this [FPS] must agree.
  *
  * Playback rules, shared with tools/kip3d/watch_preview.py:
  *  - each launcher state maps to a clip sequence; the last clip loops, earlier ones play once
@@ -35,12 +36,12 @@ import java.util.concurrent.ConcurrentHashMap
  */
 class Kip3D(private val assets: AssetManager) {
     companion object {
-        const val FPS = 12.0
+        const val FPS = 24.0
         const val DUCK = 0.125
         const val SPRING = 0.34
         /** Kip's feet in the frame, as a fraction of its height: the squash pivot. */
         private const val FEET = 0.80f
-        private const val AHEAD = 4
+        private const val AHEAD = 6
 
         /** clip -> (loops, wears glasses) */
         val CLIPS = mapOf(
