@@ -1077,6 +1077,7 @@ def pose_wake(t):
         k = ease(p/.28); P['sq'] = -.12*k; P['y'] = 1.5*k; P['armL'] = P['armR'] = (.42-.2*k, .4)
     elif p < .72:
         k = (p-.28)/.44; P['y'] = -6*math.sin(math.pi*k); P['sq'] = .1*(1-k)-.02
+        P['sq'] = lerp(-.12, P['sq'], ease(seg(p, .26, .42)))  # no one-frame squash-to-stretch pop at takeoff
         a = lerp(.3, 2.5, eo(seg(k, 0, .4))); P['armL'] = P['armR'] = (a, .2); P['eye'] = 'happy'
     else:
         k = seg(p, .72, 1); P['sq'] = -.1*math.sin(math.pi*min(1, k*2))*(1-k)
@@ -1154,6 +1155,7 @@ def pose_done(t):
         k = ease(p/.3); P['sq'] = -.13*k; P['armL'] = P['armR'] = (.42-.25*k, .5)
     elif p < .95:
         k = (p-.3)/.65; P['y'] = -9*math.sin(math.pi*k); P['sq'] = .1*(1-k*2)
+        P['sq'] = lerp(-.13, P['sq'], ease(seg(p, .28, .44)))  # no one-frame squash-to-stretch pop at takeoff
         a = lerp(.3, 2.7, eo(seg(k, 0, .3))); P['armL'] = P['armR'] = (a, .1); P['lean'] = .12*math.sin(k*TAU)
     else:
         k = seg(p, .95, 1.4); P['sq'] = -.11*math.sin(math.pi*min(1, k*1.5))*(1-k)
