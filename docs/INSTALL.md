@@ -4,9 +4,9 @@ Tested target: LOKMAT APPLLP 4 Pro (Android 8.1, 466x466). Steps run from a Mac.
 
 ## 1. Get the APK
 
-Download `opencharm-apk` from the latest green run on the
-[Actions tab](https://github.com/alexsludds/opencharm/actions) and unzip it.
-You get `app-release.apk`.
+Download `opencharm.apk` from the latest
+[release](https://github.com/alexsludds/opencharm/releases/latest). After this first
+install the watch updates itself; see [RELEASES.md](RELEASES.md).
 
 ## 2. Turn on ADB on the watch
 
@@ -29,7 +29,7 @@ Settings > Accounts: remove every account. You can add Google back after step 5.
 ## 4. Install and make it the launcher
 
 ```sh
-adb install -r app-release.apk
+adb install -r opencharm.apk
 adb shell dpm set-device-owner dev.opencharm.app/.AdminReceiver
 adb shell cmd notification allow_listener dev.opencharm.app/dev.opencharm.app.MediaListener
 adb shell pm grant dev.opencharm.app android.permission.RECORD_AUDIO
@@ -49,11 +49,11 @@ adb uninstall dev.opencharm.app
 
 ## 5. Pair with Muse
 
-1. Hold the screen for 2 seconds to open settings.
+1. Hold the screen with two fingers for 2 seconds to open settings.
 2. Paste your SDK token from gadgets.muse.ai (Community devices), or
    tap **Pair with the Muse app**. The watch advertises as `MuseGadgetXXXXXX`.
 3. In the Muse app on the iPhone: Devices > Add community device, pick the watch.
-4. Kip waves when the link is up. Tap to talk.
+4. Kip waves when the link is up. Hold the crown and talk; let go to send.
 
 ## 6. Lights
 
@@ -94,7 +94,7 @@ The launcher's crown and voice controls work with both.
 
 | Input | Does |
 | --- | --- |
-| Tap | Talk, or stop listening |
+| Hold the crown or the screen | Talk; let go to send |
 | Tap left / right during "needs your yes" | Yes / No |
-| Crown | Pause/play when music is on, otherwise talk; "yes" on an approval |
-| Hold 2 s | Settings |
+| Quick crown press | Pause/play when music is on; "yes" on an approval |
+| Two-finger hold, 2 s | Settings (also sets which button talks) |

@@ -1,0 +1,66 @@
+name: release
+
+# Every push to main becomes a GitHub Release tagged build-N. The watch
+# checks for new releases every 15 minutes and installs them.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      # This repo uses SHA-256 object ids, which actions/checkout can't fetch yet.
+      - name: Check out
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${{ github.repository }}"
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          git -c http.extraheader="AUTHORIZATION: basic $auth" fetch -q --depth 1 origin "$GITHUB_REF"
+          git checkout -q --detach FETCH_HEAD
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Release key
+        env:
+          KEYSTORE_B64: ${{ secrets.RELEASE_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::error::RELEASE_KEYSTORE_B64 is not set. See docs/RELEASES.md for the one-time setup."
+            exit 1
+          fi
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          echo "RELEASE_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+
+      - name: Build the APK
+        env:
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: opencharm
+        run: |
+          ./gradlew :muse-core:test :kip:test :kasa:test :app:assembleRelease -PbuildNumber=${{ github.run_number }}
+          cp app/build/outputs/apk/release/app-release.apk opencharm.apk
+          sha256sum opencharm.apk > opencharm.apk.sha256
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          n=${{ github.run_number }}
+          gh release create "build-$n" opencharm.apk opencharm.apk.sha256 \
+            --repo "${{ github.repository }}" --target "$GITHUB_SHA" \
+            --title "Build $n" --notes "Built from $GITHUB_SHA."

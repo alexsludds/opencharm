@@ -38,6 +38,7 @@ class Director {
     var micMuted = false; private set
     private var dnd = false
     private var lastActivity = SystemClock.uptimeMillis()
+    private var updating: Pair<Double?, String>? = null
     private var musicPlaying = false
     private var musicTitle: String? = null
 
@@ -87,6 +88,8 @@ class Director {
     @Synchronized fun setMusic(on: Boolean, title: String? = null) { musicPlaying = on; musicTitle = title; recompute() }
     val music: Boolean @Synchronized get() = musicPlaying
     @Synchronized fun showLights(on: Boolean, name: String) { flash(States.home, "${name.ifBlank { "Lights" }} ${if (on) "on" else "off"}", 3500); touch(); recompute() }
+    /** A new launcher build is downloading or about to install; null when done. */
+    @Synchronized fun setUpdating(progress: Double?, text: String?) { updating = text?.let { progress to it }; recompute() }
     @Synchronized fun touch() { lastActivity = SystemClock.uptimeMillis() }
 
     /** Call a few times a second: expires brief states and dims to ambient. */
@@ -101,7 +104,7 @@ class Director {
         if (flash != null && now > flashUntil) flash = null
         States.batteryLevel = battery
         States.timerProgress = timer?.first
-        States.taskProgress = toolProgress
+        States.taskProgress = if (tool == null && updating != null) updating!!.first else toolProgress
         val f: Face = when {
             alarm != null -> Face(States.alarm, alarm)
             approval != null -> Face(States.approve, short(approval!!))
@@ -111,6 +114,7 @@ class Director {
             thinking != null -> Face(States.think, short(thinking!!))
             reply != null -> Face(States.speak, short(reply!!))
             flash != null -> Face(flash!!.first, flash!!.second)
+            updating != null -> Face(States.task, updating!!.second)
             conn == Conn.AUTH_NEEDED || conn == Conn.UNPAIRED -> Face(States.auth, if (conn == Conn.UNPAIRED) "Pair me in the Muse app" else "Sign in needed")
             conn == Conn.OFFLINE -> Face(States.offline, connDetail.ifBlank { "No signal" })
             timer != null -> Face(States.timer, timer!!.second)

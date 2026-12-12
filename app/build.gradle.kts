@@ -12,15 +12,29 @@ android {
         minSdk = 27
         // The watch runs Android 8.1; target it so the launcher keeps 8.1 behaviour.
         targetSdk = 27
-        versionCode = 1
-        versionName = "0.1.0"
+        // CI's release workflow passes the build number; local builds are build 1.
+        val build = (findProperty("buildNumber") as String?)?.toInt() ?: 1
+        versionCode = build
+        versionName = "0.1.$build"
+    }
+
+    // Releases must all carry the same signature or Android refuses the update.
+    // The release key lives in the repo's Actions secrets; without it (forks,
+    // branch builds) the APK is signed with the throwaway debug key.
+    val keystore = System.getenv("RELEASE_KEYSTORE")?.let { file(it) }?.takeIf { it.exists() }
+    signingConfigs {
+        if (keystore != null) create("release") {
+            storeFile = keystore
+            storePassword = System.getenv("RELEASE_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("RELEASE_KEY_ALIAS") ?: "opencharm"
+            keyPassword = System.getenv("RELEASE_KEY_PASSWORD") ?: System.getenv("RELEASE_KEYSTORE_PASSWORD")
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            // Signed with the debug key so CI can hand out an installable APK.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
 

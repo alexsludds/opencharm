@@ -25,6 +25,7 @@ class CharmApp : Application() {
     lateinit var muse: MuseProvider; private set
     lateinit var player: ReplyPlayer; private set
     lateinit var media: Media; private set
+    lateinit var updater: Updater; private set
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     val provider: AgentProvider get() = muse
@@ -43,6 +44,8 @@ class CharmApp : Application() {
         scope.launch { provider.events.collect { director.onEvent(it) } }
         provider.start()
         startService(Intent(this, CharmService::class.java))
+        updater = Updater(this)
+        updater.schedule()
     }
 
     fun ring(label: String) {

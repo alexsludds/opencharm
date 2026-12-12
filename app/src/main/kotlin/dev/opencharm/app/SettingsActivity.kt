@@ -13,6 +13,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
+import kotlinx.coroutines.launch
 
 /** Settings on a round 466 px screen: pairing, tokens, voice, lights. */
 class SettingsActivity : Activity() {
@@ -59,6 +60,14 @@ class SettingsActivity : Activity() {
         val user = field("TP-Link email", value = app.store.get(Lights.K_USER))
         val pass = field("Password", secret = true)
         button("Save TP-Link login") { app.lights.saveLogin(user.text.toString(), pass.text.toString()); pass.setText(""); state.text = "Saved" }
+
+        title("Updates")
+        note("Kip checks GitHub for a new build every 15 minutes and installs it on Wi-Fi or the charger.")
+        button("Check for an update now") {
+            state.text = "Checking…"
+            app.scope.launch { state.text = app.updater.check(force = true) }
+        }
+        note("Build ${app.updater.installedCode}")
 
         title("")
         button("Back to Kip") { finish() }
