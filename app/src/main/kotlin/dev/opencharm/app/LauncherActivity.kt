@@ -14,18 +14,20 @@ import android.os.BatteryManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
-import dev.opencharm.kip.States
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.concurrent.thread
 
 /**
- * The home screen: Kip, full screen. Tap or press the crown to talk; tap
- * the check or the X when Kip asks; hold for two seconds for settings.
+ * The home screen: Kip, full screen. Squeeze to talk: hold the crown (or
+ * hold the screen) and speak, let go to send. Nothing listens otherwise;
+ * there is no wake word. Tap the check or the X when Kip asks. Hold with
+ * two fingers for two seconds for settings.
  */
 class LauncherActivity : Activity() {
     private val app get() = application as CharmApp
@@ -33,7 +35,9 @@ class LauncherActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
     private var faceJob: Job? = null
     @Volatile private var recorder: VoiceRecorder? = null
-    private var downAt = 0L
+    private var talkFrom = 0L          // when the current hold started recording
+    private var keyClaimed = false     // this button press already did something on the way down
+    private var touchTalk = false      // the current touch is a hold to talk
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -96,60 +100,110 @@ class LauncherActivity : Activity() {
 
     private fun onTouch(e: MotionEvent): Boolean {
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { downAt = e.eventTime; main.postDelayed(openSettings, 2000) }
-            MotionEvent.ACTION_UP -> {
-                main.removeCallbacks(openSettings)
-                if (e.eventTime - downAt < 2000) press(e.x / kip.width)
+            MotionEvent.ACTION_DOWN -> {
+                touchTalk = false
+                if (!answering()) main.postDelayed(touchHold, HOLD_MS)
             }
-            MotionEvent.ACTION_CANCEL -> main.removeCallbacks(openSettings)
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                // Two fingers: settings, never talk.
+                main.removeCallbacks(touchHold)
+                if (touchTalk) { endTalk(send = false); touchTalk = false }
+                if (e.pointerCount == 2) main.postDelayed(openSettings, 2000)
+            }
+            MotionEvent.ACTION_POINTER_UP -> main.removeCallbacks(openSettings)
+            MotionEvent.ACTION_UP -> {
+                main.removeCallbacks(touchHold); main.removeCallbacks(openSettings)
+                when {
+                    touchTalk -> { touchTalk = false; endTalk(send = true) }
+                    answering() -> answer(e.x / kip.width)
+                    else -> app.director.touch()
+                }
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                main.removeCallbacks(touchHold); main.removeCallbacks(openSettings)
+                if (touchTalk) { touchTalk = false; endTalk(send = false) }
+            }
         }
         return true
     }
 
+    private val touchHold = Runnable { touchTalk = true; startTalk() }
     private val openSettings = Runnable { Buzz.tick(this); startActivity(Intent(this, SettingsActivity::class.java)) }
 
-    /** The crown. Hardware differs, so any key except volume counts. */
+    /** The talk button. Which key the crown sends varies by watch, so it is set in settings; by default any key but volume. */
+    private fun isTalkKey(keyCode: Int): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) return false
+        val k = app.settings.talkKey
+        return k == Settings.ANY_KEY || k == keyCode
+    }
+
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) return super.onKeyDown(keyCode, event)
+        if (!isTalkKey(keyCode)) return super.onKeyDown(keyCode, event)
         if (event.repeatCount != 0) return true
-        // While something plays and Kip isn't busy, the crown pauses and resumes; tap the screen to talk.
-        if (app.director.music && !app.director.busy && !app.director.approvalPending && !app.director.alarmRinging) app.media.toggle()
-        else press(null)
+        keyClaimed = false
+        when {
+            answering() -> { keyClaimed = true; answer(null) }
+            // Something is playing: a quick press pauses or resumes, a hold talks.
+            musicMode() -> { keyHoldPending = true; main.postDelayed(keyHold, HOLD_MS) }
+            else -> startTalk()
+        }
         return true
     }
 
-    /** One press: stop a ringing timer, answer Kip's question, or start or stop listening. [x] is 0..1 across the screen. */
-    private fun press(x: Float?) {
-        val d = app.director
-        d.touch()
-        when {
-            d.alarmRinging -> app.stopRinging()
-            d.approvalPending -> {
-                val yes = x == null || x < .5f // the crown means yes, as the sign says
-                d.approvalAnswered()
-                app.scope.launch { app.provider.answerApproval(yes) }
-            }
-            recorder != null -> recorder?.cancel()
-            else -> listen()
-        }
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (!isTalkKey(keyCode)) return super.onKeyUp(keyCode, event)
+        if (keyClaimed) return true
+        if (keyHoldPending) { keyHoldPending = false; main.removeCallbacks(keyHold); app.media.toggle(); return true }
+        val held = SystemClock.uptimeMillis() - talkFrom
+        endTalk(send = held >= MIN_TALK_MS)
+        return true
     }
 
-    private fun listen() {
+    private var keyHoldPending = false
+    private val keyHold = Runnable { keyHoldPending = false; startTalk() }
+
+    private fun musicMode() = app.director.music && !app.director.busy
+
+    /** Kip is waiting for a tap: a ringing timer, or a yes/no question. */
+    private fun answering() = app.director.alarmRinging || app.director.approvalPending
+
+    /** Stop a ringing timer or answer Kip's question. [x] is 0..1 across the screen; null is the crown, which means yes. */
+    private fun answer(x: Float?) {
+        val d = app.director
+        d.touch()
+        if (d.alarmRinging) { app.stopRinging(); return }
+        val yes = x == null || x < .5f
+        d.approvalAnswered()
+        app.scope.launch { app.provider.answerApproval(yes) }
+    }
+
+    /** Start recording for as long as the button or finger is held. */
+    private fun startTalk() {
+        if (recorder != null) return
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1); return
         }
+        Buzz.tick(this)
         app.player.stop()
+        if (app.director.music) app.media.pause()
         app.director.startListening()
+        talkFrom = SystemClock.uptimeMillis()
         val r = VoiceRecorder { level -> app.director.onEvent(AgentEvent.Listening(level)) }
         recorder = r
-        thread(name = "listen") {
+        thread(name = "talk") {
             val wav = try { r.record() } catch (e: Exception) { null }
-            recorder = null
             main.post {
+                if (recorder === r) recorder = null
                 app.director.stopListening(wav != null)
                 if (wav != null) app.scope.launch { app.provider.sendVoice(wav) }
             }
         }
+    }
+
+    /** The button or finger was let go. A press too short to hold speech is dropped. */
+    private fun endTalk(send: Boolean) {
+        val r = recorder ?: return
+        if (send) r.finish() else r.cancel()
     }
 
     private val battery = object : BroadcastReceiver() {
@@ -161,12 +215,8 @@ class LauncherActivity : Activity() {
 
     private val screen = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
+            // Waking the screen never starts listening: talking always takes a squeeze.
             app.director.touch()
-            // Without root the crown only wakes the screen, so waking can mean "listen".
-            if (app.settings.listenOnWake && !app.director.busy && !app.director.alarmRinging) {
-                kip.show(States.wake)
-                main.postDelayed({ if (recorder == null) listen() }, 600)
-            }
         }
     }
 
@@ -180,4 +230,9 @@ class LauncherActivity : Activity() {
     }
 
     override fun onBackPressed() { /* the launcher is home; nothing behind it */ }
+
+    private companion object {
+        const val HOLD_MS = 300L      // a press held this long is a squeeze
+        const val MIN_TALK_MS = 300L  // shorter than this can't hold a word
+    }
 }

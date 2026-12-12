@@ -53,8 +53,10 @@ class SecureStore(context: Context) {
 
 /** Plain settings. */
 class Settings(context: Context) {
+    companion object { const val ANY_KEY = -1 }
     private val p = context.getSharedPreferences("opencharm.settings", Context.MODE_PRIVATE)
-    var listenOnWake: Boolean get() = p.getBoolean("listenOnWake", true); set(v) = p.edit().putBoolean("listenOnWake", v).apply()
+    /** Key code of the button held to talk; [ANY_KEY] means any button except volume. */
+    var talkKey: Int get() = p.getInt("talkKey", ANY_KEY); set(v) = p.edit().putInt("talkKey", v).apply()
     var speakReplies: Boolean get() = p.getBoolean("speakReplies", true); set(v) = p.edit().putBoolean("speakReplies", v).apply()
     var provider: String get() = p.getString("provider", "muse") ?: "muse"; set(v) = p.edit().putString("provider", v).apply()
     var kasaHosts: Set<String> get() = p.getStringSet("kasaHosts", emptySet()) ?: emptySet(); set(v) = p.edit().putStringSet("kasaHosts", v).apply()

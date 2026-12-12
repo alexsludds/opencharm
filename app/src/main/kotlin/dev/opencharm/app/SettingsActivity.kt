@@ -5,6 +5,7 @@ import android.graphics.Color
 import android.os.Bundle
 import android.text.InputType
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.EditText
@@ -47,7 +48,10 @@ class SettingsActivity : Activity() {
         note("In the Muse app: Settings › Devices › Developer mode › Allow community devices, then add a device.")
 
         title("Voice")
-        toggle("Listen when the screen wakes", app.settings.listenOnWake) { app.settings.listenOnWake = it }
+        note("Hold the talk button (or hold the screen) to talk, let go to send. Kip never listens otherwise.")
+        talkLabel = note(talkText())
+        button("Set the talk button") { capturing = true; talkLabel?.text = "Press the button you want to talk with…" }
+        button("Use any button") { capturing = false; app.settings.talkKey = Settings.ANY_KEY; talkLabel?.text = talkText() }
         toggle("Speak replies", app.settings.speakReplies) { app.settings.speakReplies = it }
 
         title("Kasa lights")
@@ -59,6 +63,22 @@ class SettingsActivity : Activity() {
         title("")
         button("Back to Kip") { finish() }
         setContentView(ScrollView(this).apply { setBackgroundColor(Color.BLACK); addView(col) })
+    }
+
+    private var capturing = false
+    private var talkLabel: TextView? = null
+
+    private fun talkText(): String {
+        val k = app.settings.talkKey
+        return "Talk button: " + (if (k == Settings.ANY_KEY) "any button" else KeyEvent.keyCodeToString(k))
+    }
+
+    /** While capturing, the next button pressed becomes the talk button. Otherwise shows what each button sends. */
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) return super.onKeyDown(keyCode, event)
+        if (capturing) { capturing = false; app.settings.talkKey = keyCode; talkLabel?.text = talkText(); return true }
+        talkLabel?.text = talkText() + "\nLast button: " + KeyEvent.keyCodeToString(keyCode)
+        return if (keyCode == KeyEvent.KEYCODE_BACK) super.onKeyDown(keyCode, event) else true
     }
 
     override fun onDestroy() { ble?.stop(); super.onDestroy() }
