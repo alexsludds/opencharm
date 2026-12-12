@@ -173,22 +173,23 @@ class Kip3D(private val assets: AssetManager) {
         // Route through the bridges: finish the current move at an exit frame (or at the end of a
         // bridge or one-shot), settle into its hub, change glasses if needed, then bridge into the target.
         val lead = ArrayList<Clip>()       // clips that bring Kip to a hub
-        if (c.loop && queue.isEmpty()) {
+        if (c.loop) {
             val fi = ((now - curStart) % c.dur) * FPS
             val next = c.exits.firstOrNull { it.first >= fi } ?: c.exits.first()
             val wait = (if (next.first >= fi) next.first - fi else c.frames.size - fi + next.first) / FPS
             exitAt = now + wait
             lead += next.second
         } else {
-            // Keep the bridges and one-shots already queued, drop the loop they were heading for.
-            while (queue.isNotEmpty() && queue.last().loop) queue.removeLast()
-            val tail = queue.lastOrNull() ?: c
+            // A bridge or one-shot is playing. Drop whatever was queued after it (a newer state
+            // replaces an older one, so changes never pile up) and get from the end of the
+            // current clip to its hub.
+            queue.clear(); exitAt = Double.NaN
+            if (c.name == "notify") { cut(target, now); return }   // too long to wait out
             // An in-bridge (or cal_in) ends on a loop's frame 0, which is that loop's first exit.
-            val landing = clips.values.firstOrNull { it.inBridge === tail } ?: if (tail.name == "cal_in") clips["cal"] else null
+            val landing = clips.values.firstOrNull { it.inBridge === c } ?: if (c.name == "cal_in") clips["cal"] else null
             landing?.exits?.firstOrNull()?.let { lead += it.second }
-            exitAt = Double.NaN
         }
-        val hubGlasses = (lead.lastOrNull() ?: queue.lastOrNull() ?: c).glasses
+        val hubGlasses = (lead.lastOrNull() ?: c).glasses
         val path = ArrayList<Clip>(lead)
         val wants = target.first().glasses
         if (wants && !hubGlasses) clips["glasses_on"]?.let { path += it }
