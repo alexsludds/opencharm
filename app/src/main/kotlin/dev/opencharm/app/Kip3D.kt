@@ -96,12 +96,23 @@ class Kip3D(private val assets: AssetManager) {
     }
 
     /** True when every clip this state needs is bundled. */
-    fun covers(stateId: String): Boolean = STATES[stateId]?.all { clips.containsKey(it) } == true
+    fun covers(stateId: String): Boolean = resolve(stateId) != null
+
+    /**
+     * The clips for a state. While some clips aren't rendered yet, a state whose clip is missing
+     * borrows idle (or the nearest bundled loop), so Kip stays 3D once any clip is bundled.
+     */
+    private fun resolve(stateId: String): List<Clip>? {
+        if (clips.isEmpty()) return null
+        val names = STATES[stateId] ?: listOf("idle")
+        val found = names.mapNotNull { clips[it] }
+        if (found.size == names.size) return found
+        for (n in listOf("idle", "glasses_idle", "rest")) clips[n]?.let { return listOf(it) }
+        return listOf(clips.values.firstOrNull { it.loop } ?: clips.values.first())
+    }
 
     fun show(stateId: String, now: Double) {
-        val names = STATES[stateId] ?: return
-        val target = names.mapNotNull { clips[it] }
-        if (target.size != names.size) return
+        val target = resolve(stateId) ?: return
         val wearing = (queue.lastOrNull() ?: cur)?.glasses == true
         val wants = target.first().glasses
         val seq = ArrayList<Clip>()
