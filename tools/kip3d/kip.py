@@ -837,9 +837,9 @@ def pose_rest(t):
     """Resting pose between uses: settled low, arms folded on the belly, eyes closed, slow breaths,
     antenna drooping, with a sleepy peek every ~9 s."""
     P = base()
-    br = math.sin(t*1.25)
+    br = math.sin(t*TAU*2/9)
     P['sq'] = -0.055 + 0.022*br; P['y'] = 0.4
-    P['lean'] = 0.035 + 0.012*math.sin(t*0.45)
+    P['lean'] = 0.035 + 0.012*math.sin(t*TAU/9)
     P['armL'] = (0.28 + 0.03*br, -1.75); P['armR'] = (0.30 + 0.03*br, -1.72)
     P['fwdL'] = P['fwdR'] = 0.62
     P['eye'] = 'closed'; P['smile'] = 0.45; P['ant'] = 0.42

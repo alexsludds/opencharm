@@ -21,12 +21,18 @@ import java.util.concurrent.ConcurrentHashMap
  *  - each launcher state maps to a clip sequence; the last clip loops, earlier ones play once
  *  - entering a glasses state from a non-glasses state plays glasses_on first, leaving one
  *    plays glasses_off first
- *  - clip changes crossfade over [BLEND] seconds, the same blend the 2D renderer uses
+ *  - a state change cuts with a squash and spring: the old clip ducks for [DUCK] s around
+ *    Kip's feet, the new clip takes over at the bottom and springs up over [SPRING] s
+ *    (a crossfade between two poses shows ghost arms). One-shot clips hand over directly
+ *    because they start and end in the next clip's pose.
  */
 class Kip3D(private val assets: AssetManager) {
     companion object {
         const val FPS = 12.0
-        const val BLEND = 0.38
+        const val DUCK = 0.125
+        const val SPRING = 0.34
+        /** Kip's feet in the frame, as a fraction of its height: the squash pivot. */
+        private const val FEET = 0.80f
         private const val AHEAD = 4
 
         /** clip -> (loops, wears glasses) */
@@ -51,6 +57,10 @@ class Kip3D(private val assets: AssetManager) {
             "home" to listOf("home"), "nudge" to listOf("notify", "idle"),
             "battlow" to listOf("battlow"), "charge" to listOf("charge"), "offline" to listOf("offline"),
             "error" to listOf("error"), "ambient" to listOf("rest"), "sleep" to listOf("rest"),
+            // No clip of their own: the closest existing one, so 2D and 3D Kip never mix.
+            "call" to listOf("speak"), "music" to listOf("idle"), "weather" to listOf("idle"),
+            "nav" to listOf("think"), "timer" to listOf("think"), "alarm" to listOf("wake"),
+            "auth" to listOf("confused"), "mute" to listOf("rest"),
         )
     }
 
@@ -73,8 +83,9 @@ class Kip3D(private val assets: AssetManager) {
     private var queue = ArrayDeque<Clip>()
     private var cur: Clip? = null
     private var curStart = 0.0
-    private var prev: Clip? = null
-    private var prevStart = 0.0
+    private var leaving: Clip? = null      // clip ducking out during a cut
+    private var leavingStart = 0.0
+    private var cutAt = Double.NaN         // when the squash-and-spring began
     private var lastShown: Bitmap? = null
 
     init {
@@ -109,36 +120,50 @@ class Kip3D(private val assets: AssetManager) {
         if (wearing && !wants) clips["glasses_off"]?.let { seq += it }
         seq += target
         queue.clear(); queue.addAll(seq)
-        advance(now)
+        val c = cur
+        if (c == null) { advance(now); return }
+        // Squash and spring: the current clip keeps playing while it ducks, then hands over.
+        leaving = c; leavingStart = curStart; cutAt = now
+        advance(now + DUCK)
     }
 
-    private fun advance(now: Double) {
+    private fun advance(at: Double) {
         val next = queue.removeFirstOrNull() ?: return
-        if (cur != null) { prev = cur; prevStart = curStart }
-        cur = next; curStart = now
+        cur = next; curStart = at
     }
 
     /** Draws the current frame into [dst]. [alpha] dims it (the ambient face). */
     fun draw(canvas: Canvas, dst: RectF, now: Double, alpha: Float = 1f) {
         var c = cur ?: return
-        // A one-shot clip hands over to the next one when it ends.
+        // A one-shot clip hands over to the next one when it ends; they share the pose, so no cut.
         while (!c.loop && now - curStart >= c.dur && queue.isNotEmpty()) { advance(curStart + c.dur); c = cur!! }
-        val t = now - curStart
-        val frame = frameAt(c, t)
-        val k = ((now - curStart) / BLEND).coerceIn(0.0, 1.0)
-        val p = prev
-        if (p != null && k < 1.0) {
-            val pf = frameAt(p, now - prevStart)
-            val e = if (k < .5) 2 * k * k else 1 - (-2 * k + 2) * (-2 * k + 2) / 2
-            pf?.let { paint.alpha = (255 * alpha * (1 - e)).toInt(); canvas.drawBitmap(it, null, dst, paint) }
-            frame?.let { paint.alpha = (255 * alpha * e).toInt(); canvas.drawBitmap(it, null, dst, paint) }
-        } else {
-            if (k >= 1.0) prev = null
-            (frame ?: lastShown)?.let { paint.alpha = (255 * alpha).toInt(); canvas.drawBitmap(it, null, dst, paint) }
+        val u = now - cutAt
+        val ducking = leaving != null && u < DUCK
+        val src = if (ducking) leaving!! else c
+        val t = if (ducking) now - leavingStart else maxOf(0.0, now - curStart)
+        val frame = frameAt(src, t)
+        // Squash amount: down over DUCK, then spring back with a little overshoot.
+        var sx = 1f; var sy = 1f
+        if (!u.isNaN() && u < DUCK + SPRING) {
+            val sq = if (u < DUCK) {
+                val k = (u / DUCK).toFloat(); 0.18f * k * k
+            } else {
+                val k = ((u - DUCK) / SPRING).toFloat()
+                0.18f * (1 - k) * kotlin.math.cos(k * 7.0f) * (1 - k)
+            }
+            sy = 1 - sq; sx = 1 + sq * 0.6f
+        } else { leaving = null; cutAt = Double.NaN }
+        (frame ?: lastShown)?.let {
+            paint.alpha = (255 * alpha).toInt()
+            canvas.save()
+            canvas.scale(sx, sy, dst.centerX(), dst.top + dst.height() * FEET)
+            canvas.drawBitmap(it, null, dst, paint)
+            canvas.restore()
         }
         if (frame != null) lastShown = frame
-        prefetch(c, t)
-        cache.keys.retainAll(wanted(c, t) + (p?.let { wanted(it, now - prevStart) } ?: emptySet()))
+        prefetch(src, t)
+        if (ducking) prefetch(c, 0.0)
+        cache.keys.retainAll(wanted(src, t) + (if (ducking) wanted(c, 0.0) else emptySet()))
     }
 
     private fun frameAt(c: Clip, t: Double): Bitmap? {
