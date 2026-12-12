@@ -30,7 +30,7 @@ import kotlin.concurrent.thread
  * the panel. While a plugin's alert is up (a Signal message, say), a tap
  * and a hold go to that plugin.
  */
-class LauncherActivity : Activity() {
+class LauncherActivity : Activity(), PluginUi {
     private val app get() = application as CharmApp
     private lateinit var kip: KipView
     private val main = Handler(Looper.getMainLooper())
@@ -43,6 +43,9 @@ class LauncherActivity : Activity() {
     private var pluginHold: Alert? = null  // a hold that a plugin took (dictating a reply)
     private var relock = false         // left kiosk to open something; lock again on return
     private lateinit var panel: Panel
+    private lateinit var root: android.widget.FrameLayout
+    private var overlay: View? = null
+    private var afterStorage: (() -> Unit)? = null
     val isDeviceOwner: Boolean get() = (getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager).isDeviceOwnerApp(packageName)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -50,10 +53,11 @@ class LauncherActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD)
         kip = KipView(this)
         panel = Panel(this)
-        setContentView(android.widget.FrameLayout(this).apply {
+        root = android.widget.FrameLayout(this).apply {
             setBackgroundColor(android.graphics.Color.BLACK)
             addView(kip); addView(panel)
-        })
+        }
+        setContentView(root)
         kip.subtitle = app.provider.name
         kip.setOnTouchListener { _, e -> onTouch(e) }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -75,6 +79,7 @@ class LauncherActivity : Activity() {
         immersive()
         applyBrightness()
         if (relock) { relock = false; enterKiosk() }
+        app.plugins.ui = this
         kip.running = true
         faceJob = app.scope.launch {
             app.director.face.collect { f -> kip.show(f.state); kip.status = f.status }
@@ -88,6 +93,8 @@ class LauncherActivity : Activity() {
     override fun onPause() {
         super.onPause()
         faceJob?.cancel()
+        app.plugins.ui = null
+        closeOverlay() // never leave codes or a keypad up behind another app
         kip.running = false
         unregisterReceiver(battery); unregisterReceiver(screen); unregisterReceiver(net)
         main.removeCallbacks(ticker)
@@ -151,6 +158,11 @@ class LauncherActivity : Activity() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (overlay != null && keyCode != KeyEvent.KEYCODE_VOLUME_UP && keyCode != KeyEvent.KEYCODE_VOLUME_DOWN) {
+            if (event.repeatCount == 0) closeOverlay()
+            keyClaimed = true
+            return true
+        }
         if (panel.isOpen && keyCode != KeyEvent.KEYCODE_VOLUME_UP && keyCode != KeyEvent.KEYCODE_VOLUME_DOWN) {
             // The panel's Talk button page takes the next key; otherwise the crown closes the panel.
             if (event.repeatCount == 0) panel.capturingKey?.invoke(keyCode) ?: panel.close()
@@ -281,7 +293,67 @@ class LauncherActivity : Activity() {
         }
     }
 
-    override fun onBackPressed() { if (panel.isOpen) panel.back() }
+    override fun onBackPressed() { if (overlay != null) closeOverlay() else if (panel.isOpen) panel.back() }
+
+    // ---------------------------------------------------------------- PluginUi
+
+    private val twofa get() = app.plugins.byId("twofa") as TwoFactorPlugin
+
+    private fun showOverlay(v: View, secure: Boolean) {
+        closeOverlay()
+        if (secure) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        overlay = v
+        root.addView(v)
+    }
+
+    private fun closeOverlay() {
+        overlay?.let { root.removeView(it) }
+        overlay = null
+        window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    }
+
+    override fun askPin(title: String, onOk: () -> Unit) {
+        lateinit var pad: PinPad
+        pad = PinPad(this, title, onPin = { pin ->
+            when (twofa.checkPin(pin)) {
+                PinResult.OK -> { closeOverlay(); onOk() }
+                PinResult.WRONG -> { pad.clear(); pad.message = "Wrong PIN"; Buzz.tick(this) }
+                PinResult.LOCKED -> { pad.clear(); pad.message = "Locked for 5 minutes" }
+            }
+        }, onCancel = { closeOverlay() })
+        showOverlay(pad, secure = true)
+    }
+
+    override fun setPin(onDone: () -> Unit) {
+        lateinit var pad: PinPad
+        var first: String? = null
+        pad = PinPad(this, "New PIN", onPin = { pin ->
+            if (first == null) { first = pin; pad.clear(); pad.message = "Again to confirm" }
+            else if (first == pin) { twofa.savePin(pin); twofa.checkPin(pin); closeOverlay(); onDone() }
+            else { first = null; pad.clear(); pad.message = "Didn't match. New PIN" }
+        }, onCancel = { closeOverlay() })
+        showOverlay(pad, secure = true)
+    }
+
+    override fun showCodes(items: List<CodeItem>) = showOverlay(CodesView(this, items) { closeOverlay() }, secure = true)
+
+    override fun openPending(pi: android.app.PendingIntent?) {
+        if (pi == null) return
+        if (isDeviceOwner) { try { stopLockTask() } catch (_: Exception) {}; relock = true }
+        try { pi.send() } catch (_: Exception) {}
+    }
+
+    /** Runs [then] once storage access is granted (for importing an export file). */
+    fun withStorage(then: () -> Unit) {
+        val perm = Manifest.permission.WRITE_EXTERNAL_STORAGE
+        if (checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED) then()
+        else { afterStorage = then; requestPermissions(arrayOf(perm, Manifest.permission.READ_EXTERNAL_STORAGE), 2) }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        if (requestCode == 2 && grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) afterStorage?.invoke()
+        afterStorage = null
+    }
 
     private companion object {
         const val HOLD_MS = 300L      // a press held this long is a squeeze

@@ -55,12 +55,15 @@ class PluginHost(val app: CharmApp) {
     val all: List<Plugin> = listOf(
         SignalPlugin(),
         WhatsAppPlugin(),
+        TwoFactorPlugin(),
         SimplePlugin("lights", "Lights", "Kasa plugs and bulbs", "#ffd24a"),
         SimplePlugin("listening", "Listening", "Podcasts, music, books", "#ff6fb1"),
         SimplePlugin("timers", "Timers", "Timers and alarms", "#ffd24a"),
     ).onEach { it.host = this }
 
     private val alerts = LinkedHashMap<String, Alert>()
+    /** The launcher's screen, while it is showing. */
+    var ui: PluginUi? = null
 
     fun isOn(id: String) = app.settings.pluginOn(id)
     fun setOn(id: String, on: Boolean) {

@@ -170,6 +170,23 @@ class Panel(private val activity: LauncherActivity) : FrameLayout(activity) {
         for (s in p.settings) {
             addView(row(s.title, s.sub, switch = p.setting(s.key) to { on: Boolean -> app.settings.setFlag("plugin.${p.id}.${s.key}", on) }))
         }
+        if (p is TwoFactorPlugin) {
+            addView(row("Show codes", "${p.accounts.size} accounts") { close(); p.showAll() })
+            addView(row(if (p.hasPin) "Change PIN" else "Set a PIN", "Needed before any code shows") {
+                if (p.hasPin) p.withPin("Current PIN") { activity.setPin { } } else activity.setPin { }
+            })
+            val imp = row("Import codes", "From Download/${TwoFactorPlugin.IMPORT_NAMES[0]}; the file is deleted after")
+            imp.setOnClickListener {
+                activity.withStorage {
+                    val note = p.importFromDownloads()
+                    (imp.getChildAt(0) as LinearLayout).let { (it.getChildAt(1) as TextView).text = note }
+                }
+            }
+            addView(imp)
+            addView(row("Remove all codes", "Hold to confirm").apply {
+                setOnLongClickListener { p.withPin("Remove codes") { p.clearAccounts(); (getChildAt(0) as LinearLayout).let { (it.getChildAt(1) as TextView).text = "Removed" } }; true }
+            })
+        }
         if (p is MessagingPlugin) {
             addView(row("Dictation", if (app.voice.canDictate) "Ready on this watch" else "No speech recognizer installed"))
             addView(row("Notification access", "Needed to see messages; granted at install"))

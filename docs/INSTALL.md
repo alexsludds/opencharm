@@ -109,6 +109,30 @@ from the Play Store and download your language for offline speech
 
 Turn either plugin on or off in the panel under Plugins.
 
+## 10. Two-factor codes
+
+The Codes plugin keeps your authenticator codes on the watch, sealed by the
+Android Keystore, and shows them only after a PIN. They are never sent to the agent
+or any server, and the codes screen blocks screenshots.
+
+1. Export your accounts from your authenticator on the iPhone:
+   - **Ente Auth:** Settings > Data > Export codes > Plain text.
+   - **2FAS:** Settings > Backup > Export, without a password.
+2. Copy the file to the Mac, then push it to the watch:
+   ```sh
+   adb push ente-codes.txt /sdcard/Download/opencharm-2fa.txt      # or
+   adb push 2fas-backup.2fas /sdcard/Download/opencharm-2fa.2fas
+   adb shell pm grant dev.opencharm.app android.permission.WRITE_EXTERNAL_STORAGE
+   ```
+3. On the watch: panel > Plugins > Codes > Set a PIN, then Import codes. The file
+   is overwritten and deleted after import. Delete the copy on your Mac too.
+4. Codes: panel > Plugins > Codes > Show codes (PIN, then swipe between accounts).
+
+Texted codes: forward texts to the watch's number (iOS Shortcut). When one carries a
+code, Kip knocks on the glass with "Code from …"; tap and enter the PIN to see it.
+Sign-in approvals: install Duo, Microsoft Authenticator or Okta on the watch and add it
+as a device; a prompt shows Kip's sign, and after the PIN the app opens to approve.
+
 ## Controls
 
 | Input | Does |
