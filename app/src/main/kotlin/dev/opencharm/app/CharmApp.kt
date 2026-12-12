@@ -34,6 +34,7 @@ class CharmApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        SafeBoot.watch(this) // before anything that could crash
         store = SecureStore(this)
         settings = Settings(this)
         director = Director()
@@ -67,6 +68,7 @@ class CharmApp : Application() {
 class CharmService : Service() {
     override fun onCreate() {
         super.onCreate()
+        SafeBoot.watch(this) // before anything that could crash
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("charm", "Charm", NotificationManager.IMPORTANCE_MIN))
         val n = Notification.Builder(this, "charm").setContentTitle("Kip is here").setSmallIcon(android.R.drawable.star_on).build()

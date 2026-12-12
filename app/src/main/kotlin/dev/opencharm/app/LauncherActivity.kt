@@ -66,6 +66,17 @@ class LauncherActivity : Activity(), PluginUi {
         enterKiosk()
     }
 
+    /** As device owner, keep Tailscale connected so the NAS (Jellyfin, Audiobookshelf) is always reachable. */
+    private fun alwaysOnTailscale() {
+        val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+        if (!dpm.isDeviceOwnerApp(packageName)) return
+        val admin = ComponentName(this, AdminReceiver::class.java)
+        try {
+            packageManager.getPackageInfo(TAILSCALE, 0)
+            if (dpm.getAlwaysOnVpnPackage(admin) != TAILSCALE) dpm.setAlwaysOnVpnPackage(admin, TAILSCALE, false)
+        } catch (_: Exception) { /* not installed yet, or Tailscale not signed in */ }
+    }
+
     /** As device owner, pin the launcher so nothing else can take the screen. */
     private fun enterKiosk() {
         val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
@@ -79,6 +90,7 @@ class LauncherActivity : Activity(), PluginUi {
         immersive()
         applyBrightness()
         if (relock) { relock = false; enterKiosk() }
+        alwaysOnTailscale()
         app.plugins.ui = this
         kip.running = true
         faceJob = app.scope.launch {
@@ -356,6 +368,7 @@ class LauncherActivity : Activity(), PluginUi {
     }
 
     private companion object {
+        const val TAILSCALE = "com.tailscale.ipn"
         const val HOLD_MS = 300L      // a press held this long is a squeeze
         const val MIN_TALK_MS = 300L  // shorter than this can't hold a word
     }

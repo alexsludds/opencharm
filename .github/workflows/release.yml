@@ -56,11 +56,43 @@ jobs:
           cp app/build/outputs/apk/release/app-release.apk opencharm.apk
           sha256sum opencharm.apk > opencharm.apk.sha256
 
+      # Safe updates: rebuild the previous release's code with a versionCode just
+      # above this build's (N*10+1). If this build crashes on the watch, the watch
+      # installs this package to get back to the last good code.
+      - name: Build the rollback APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TOKEN: ${{ github.token }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: opencharm
+        run: |
+          n=${{ github.run_number }}
+          prev=$(gh release list --repo "${{ github.repository }}" --limit 20 --json tagName,isDraft \
+            --jq '[.[] | select(.isDraft | not) | .tagName | select(startswith("build-"))][0] // empty')
+          if [ -z "$prev" ]; then echo "No earlier release; skipping rollback"; exit 0; fi
+          # build-1 predates the N*10 version numbering and couldn't update itself after a rollback.
+          if [ "$prev" = "build-1" ]; then echo "build-1 can't be a rollback target; skipping"; exit 0; fi
+          sha=$(gh release view "$prev" --repo "${{ github.repository }}" --json targetCommitish --jq .targetCommitish)
+          mkdir ../prev && cd ../prev
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${{ github.repository }}"
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          git -c http.extraheader="AUTHORIZATION: basic $auth" fetch -q --depth 1 origin "$sha"
+          git checkout -q --detach FETCH_HEAD
+          code=$((n * 10 + 1))
+          ./gradlew :app:assembleRelease -PbuildNumber=$code -PversionCode=$code -PversionName="${prev#build-}-rollback"
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/opencharm-rollback.apk"
+          cd "$GITHUB_WORKSPACE"
+          sha256sum opencharm-rollback.apk > opencharm-rollback.apk.sha256
+          echo "Rollback to $prev ($sha) as versionCode $code"
+
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           n=${{ github.run_number }}
-          gh release create "build-$n" opencharm.apk opencharm.apk.sha256 \
+          files="opencharm.apk opencharm.apk.sha256"
+          [ -f opencharm-rollback.apk ] && files="$files opencharm-rollback.apk opencharm-rollback.apk.sha256"
+          gh release create "build-$n" $files \
             --repo "${{ github.repository }}" --target "$GITHUB_SHA" \
             --title "Build $n" --notes "Built from $GITHUB_SHA."

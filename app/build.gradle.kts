@@ -13,9 +13,11 @@ android {
         // The watch runs Android 8.1; target it so the launcher keeps 8.1 behaviour.
         targetSdk = 27
         // CI's release workflow passes the build number; local builds are build 1.
+        // Release build N has versionCode N*10, so a rollback package can sit
+        // just above it (N*10+1) and still install over a bad build N.
         val build = (findProperty("buildNumber") as String?)?.toInt() ?: 1
-        versionCode = build
-        versionName = "0.1.$build"
+        versionCode = (findProperty("versionCode") as String?)?.toInt() ?: build * 10
+        versionName = (findProperty("versionName") as String?) ?: "0.1.$build"
     }
 
     // Releases must all carry the same signature or Android refuses the update.

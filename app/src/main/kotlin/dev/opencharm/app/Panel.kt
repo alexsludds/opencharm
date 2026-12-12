@@ -145,7 +145,7 @@ class Panel(private val activity: LauncherActivity) : FrameLayout(activity) {
                 })
                 val on = app.plugins.all.count { app.plugins.isOn(it.id) }
                 addView(row("Plugins", "$on on") { go(::plugins) })
-                addView(row("Updates", "Build ${app.updater.installedCode}") { go(::updates) })
+                addView(row("Updates", "Build ${buildName()}") { go(::updates) })
                 addView(row("Brain", "${app.provider.name}, ${connText()}") { go(::brain) })
                 addView(row("Talk button", keyName(app.settings.talkKey)) { go(::talk) })
                 addView(row("Pairing and accounts", "Muse, TP-Link, Tailscale") { go(::setup) })
@@ -194,7 +194,8 @@ class Panel(private val activity: LauncherActivity) : FrameLayout(activity) {
     }
 
     private fun updates() = page("Updates") {
-        addView(row("Build ${app.updater.installedCode}", app.updater.lastNote))
+        addView(row("Build ${buildName()}", app.updater.lastNote))
+        SafeBoot.note(context)?.let { addView(row("Safe updates", it)) }
         val check = row("Check now", "Every 15 min on Wi-Fi or charger")
         check.setOnClickListener {
             (check.getChildAt(0) as? LinearLayout)?.let { (it.getChildAt(1) as TextView).text = "Checking…" }
@@ -242,7 +243,7 @@ class Panel(private val activity: LauncherActivity) : FrameLayout(activity) {
     }
 
     private fun about() = page("About") {
-        addView(row("opencharm ${BuildInfo.VERSION}", "Build ${app.updater.installedCode}" + if (activity.isDeviceOwner) ", device owner" else ""))
+        addView(row("opencharm ${BuildInfo.VERSION}", "Build ${buildName()}" + if (activity.isDeviceOwner) ", device owner" else ""))
         addView(row("Exit kiosk", "Open the watch's own settings. Pressing the crown brings Kip back.") {
             close(); activity.openOutside(Intent(android.provider.Settings.ACTION_SETTINGS))
         })
@@ -328,6 +329,11 @@ class Panel(private val activity: LauncherActivity) : FrameLayout(activity) {
         }
         val vpn = if (caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true) " · VPN" else ""
         return "${pct ?: "?"}%  ·  $net$vpn  ·  ${app.provider.name}"
+    }
+
+    private fun buildName(): String {
+        val c = app.updater.installedCode
+        return when { c <= 1 -> "$c"; c % 10 == 1 -> "rolled back from ${c / 10}"; else -> "${c / 10}" }
     }
 
     private fun connText() = when (app.director.conn) {
