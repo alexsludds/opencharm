@@ -49,7 +49,7 @@ adb uninstall dev.opencharm.app
 
 ## 5. Pair with Muse
 
-1. Hold the screen with two fingers for 2 seconds to open settings.
+1. Swipe up on Kip to open the panel, then Pairing and accounts > Muse and TP-Link.
 2. Paste your SDK token from gadgets.muse.ai (Community devices), or
    tap **Pair with the Muse app**. The watch advertises as `MuseGadgetXXXXXX`.
 3. In the Muse app on the iPhone: Devices > Add community device, pick the watch.
@@ -90,6 +90,25 @@ server by its Tailscale name. Download albums for offline play.
 Audiobooks: install **Audiobookshelf** and sign in to your server the same way.
 The launcher's crown and voice controls work with both.
 
+## 9. Signal and WhatsApp
+
+Install the app on the watch and link it to your existing account as a second
+device, so your number and chats stay on the iPhone too:
+
+- **Signal:** on the watch choose "Link to an existing account" and scan the code
+  with Signal on the iPhone (Settings > Linked devices). Signal decides whether a
+  device may link; if it refuses on the watch's screen size, tell me.
+- **WhatsApp:** on the watch choose "Link to existing account" (companion mode) and
+  scan with WhatsApp on the iPhone (Settings > Linked devices). WhatsApp supports
+  Android 6 and up.
+
+The launcher reads their notifications (granted in step 4). Replies are dictated and
+transcribed on the watch, which needs a speech recognizer: install the Google app
+from the Play Store and download your language for offline speech
+(Settings > Languages > Offline speech recognition). Messages never go to the agent.
+
+Turn either plugin on or off in the panel under Plugins.
+
 ## Controls
 
 | Input | Does |
@@ -97,4 +116,6 @@ The launcher's crown and voice controls work with both.
 | Hold the crown or the screen | Talk; let go to send |
 | Tap left / right during "needs your yes" | Yes / No |
 | Quick crown press | Pause/play when music is on; "yes" on an approval |
-| Two-finger hold, 2 s | Settings (also sets which button talks) |
+| Swipe up | The panel: toggles, brightness, volume, plugins, updates, settings |
+| Quick crown press with a message up | Read it aloud |
+| Hold the crown with a message up | Dictate a reply (sent after 3 s; tap to cancel) |

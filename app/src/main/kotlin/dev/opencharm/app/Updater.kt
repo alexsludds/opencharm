@@ -41,6 +41,8 @@ class Updater(private val app: CharmApp) {
     private val http = OkHttpClient.Builder().callTimeout(5, TimeUnit.MINUTES).build()
     private val prefs = app.getSharedPreferences("opencharm.update", Context.MODE_PRIVATE)
     @Volatile private var running = false
+    /** What the last check found, for the panel's Updates page. */
+    @Volatile var lastNote: String = "Not checked yet"; private set
 
     val installedCode: Int get() = @Suppress("DEPRECATION") app.packageManager.getPackageInfo(app.packageName, 0).versionCode
 
@@ -57,8 +59,10 @@ class Updater(private val app: CharmApp) {
     /** One check. Returns a short note on what happened, for settings and logs. */
     suspend fun check(force: Boolean = false): String = withContext(Dispatchers.IO) {
         if (running) return@withContext "Already checking"
+        if (!force && !app.settings.autoUpdate) return@withContext "Auto-update is off".also { lastNote = it }
         running = true
         try { checkOnce(force) } catch (e: Exception) { "Update check failed: ${e.message}" } finally { running = false }
+            .also { lastNote = it }
     }
 
     private suspend fun checkOnce(force: Boolean): String {

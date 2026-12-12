@@ -140,6 +140,8 @@ object States {
     }
     /** The word on Kip's sign while it waits for a yes. */
     @Volatile var signText = "Send it?"
+    /** A plugin's antenna colour (ARGB), shown instead of the state's own glow. */
+    @Volatile var glowOverride: Int? = null
 
     val done = object : KipState("done", "#4ade80", "Done") {
         override fun pose(t: Double) = Pose().apply {

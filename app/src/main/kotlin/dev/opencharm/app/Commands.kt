@@ -44,6 +44,9 @@ class Lights(private val context: Context, private val store: SecureStore, priva
         dev.alias
     }
 
+    /** Every light and plug at once (the panel's Lights tile). */
+    suspend fun setAll(on: Boolean): Int = list().count { name -> runCatching { set(name, on) }.isSuccess }
+
     private fun localDevices(): List<KasaDevice> {
         val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
         if (!wifi.isWifiEnabled || wifi.connectionInfo?.networkId == -1) return emptyList()
@@ -98,6 +101,8 @@ class CharmCommands(private val app: CharmApp) : CommandHandler {
 
     override suspend fun run(command: String, params: JsonObject): JsonObject {
         fun s(k: String) = (params[k] as? JsonPrimitive)?.contentOrNull
+        val plugin = when { command.startsWith("charm.lights.") -> "lights"; command.startsWith("charm.timer.") -> "timers"; command == "charm.media" -> "listening"; else -> null }
+        if (plugin != null && !app.plugins.isOn(plugin)) return fail("The ${app.plugins.byId(plugin)?.name} plugin is turned off on the charm")
         return try {
             when (command) {
                 "charm.lights.set" -> {

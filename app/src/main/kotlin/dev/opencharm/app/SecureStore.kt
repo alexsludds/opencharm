@@ -57,6 +57,17 @@ class Settings(context: Context) {
     private val p = context.getSharedPreferences("opencharm.settings", Context.MODE_PRIVATE)
     /** Key code of the button held to talk; [ANY_KEY] means any button except volume. */
     var talkKey: Int get() = p.getInt("talkKey", ANY_KEY); set(v) = p.edit().putInt("talkKey", v).apply()
+    var quiet: Boolean get() = p.getBoolean("quiet", false); set(v) = p.edit().putBoolean("quiet", v).apply()
+    var micOff: Boolean get() = p.getBoolean("micOff", false); set(v) = p.edit().putBoolean("micOff", v).apply()
+    var alwaysOn: Boolean get() = p.getBoolean("alwaysOn", false); set(v) = p.edit().putBoolean("alwaysOn", v).apply()
+    var holdScreenToTalk: Boolean get() = p.getBoolean("holdScreen", true); set(v) = p.edit().putBoolean("holdScreen", v).apply()
+    var autoUpdate: Boolean get() = p.getBoolean("autoUpdate", true); set(v) = p.edit().putBoolean("autoUpdate", v).apply()
+    /** Screen brightness for the launcher window, 0..1. */
+    var brightness: Float get() = p.getFloat("brightness", .6f); set(v) = p.edit().putFloat("brightness", v).apply()
+    fun pluginOn(id: String, default: Boolean = true) = p.getBoolean("plugin.$id", default)
+    fun setPluginOn(id: String, on: Boolean) = p.edit().putBoolean("plugin.$id", on).apply()
+    fun flag(key: String, default: Boolean) = p.getBoolean(key, default)
+    fun setFlag(key: String, v: Boolean) = p.edit().putBoolean(key, v).apply()
     var speakReplies: Boolean get() = p.getBoolean("speakReplies", true); set(v) = p.edit().putBoolean("speakReplies", v).apply()
     var provider: String get() = p.getString("provider", "muse") ?: "muse"; set(v) = p.edit().putString("provider", v).apply()
     var kasaHosts: Set<String> get() = p.getStringSet("kasaHosts", emptySet()) ?: emptySet(); set(v) = p.edit().putStringSet("kasaHosts", v).apply()

@@ -26,6 +26,8 @@ class CharmApp : Application() {
     lateinit var player: ReplyPlayer; private set
     lateinit var media: Media; private set
     lateinit var updater: Updater; private set
+    lateinit var plugins: PluginHost; private set
+    lateinit var voice: OnWatchVoice; private set
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     val provider: AgentProvider get() = muse
@@ -35,11 +37,15 @@ class CharmApp : Application() {
         store = SecureStore(this)
         settings = Settings(this)
         director = Director()
+        director.setDnd(settings.quiet)
+        director.setMicMuted(settings.micOff)
+        voice = OnWatchVoice(this)
+        plugins = PluginHost(this)
         timers = Timers(this)
         lights = Lights(this, store, settings)
         player = ReplyPlayer(this) { director.onEvent(AgentEvent.Speaking(false)) }
         muse = MuseProvider(this, store, CharmCommands(this), { settings.speakReplies }, { mp3 -> scope.launch { player.play(mp3) } })
-        media = Media(this) { playing, title -> director.setMusic(playing, title) }
+        media = Media(this) { playing, title -> director.setMusic(playing && plugins.isOn("listening"), title) }
         media.start()
         scope.launch { provider.events.collect { director.onEvent(it) } }
         provider.start()

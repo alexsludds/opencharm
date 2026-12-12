@@ -45,7 +45,7 @@ class KipRenderer {
         if (dim) t = floor(t * 4) / 4
         if (reduceMotion) t = 1.1
         var P = st.pose(t)
-        P.glow = if (dim) Css.c("#2d6f69") else st.glow
+        P.glow = if (dim) Css.c("#2d6f69") else States.glowOverride ?: st.glow
         P.jl = Rig.joints(P.armL, false); P.jr = Rig.joints(P.armR, true)
         val f = from
         val k = if (f != null && !reduceMotion) ease(cl((now - t0) / .38, 0.0, 1.0)) else 1.0

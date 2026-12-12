@@ -39,6 +39,8 @@ class Director {
     private var dnd = false
     private var lastActivity = SystemClock.uptimeMillis()
     private var updating: Pair<Double?, String>? = null
+    private var alert: Pair<KipState, String>? = null
+    private var alertColor: Int? = null
     private var musicPlaying = false
     private var musicTitle: String? = null
 
@@ -74,6 +76,8 @@ class Director {
     private fun flash(state: KipState, text: String?, ms: Long) { flash = state to text; flashUntil = SystemClock.uptimeMillis() + ms }
 
     @Synchronized fun startListening() { listening = true; approval = null; flash = null; touch(); recompute() }
+    /** Stop showing the listening face without a "say again?" (mic off, or a plugin took over). */
+    @Synchronized fun cancelListening() { listening = false; recompute() }
     @Synchronized fun stopListening(heard: Boolean) {
         listening = false
         if (heard) thinking = "Thinking" else flash(States.confused, "Say again?", 2500)
@@ -88,6 +92,13 @@ class Director {
     @Synchronized fun setMusic(on: Boolean, title: String? = null) { musicPlaying = on; musicTitle = title; recompute() }
     val music: Boolean @Synchronized get() = musicPlaying
     @Synchronized fun showLights(on: Boolean, name: String) { flash(States.home, "${name.ifBlank { "Lights" }} ${if (on) "on" else "off"}", 3500); touch(); recompute() }
+    /** A plugin's alert (null clears it). Its colour lights the antenna. */
+    @Synchronized fun setAlert(state: KipState?, text: String?, color: Int?) {
+        alert = if (state != null && text != null) state to text else null
+        alertColor = color; touch(); recompute()
+    }
+    val alertShowing: Boolean @Synchronized get() = alert != null
+
     /** A new launcher build is downloading or about to install; null when done. */
     @Synchronized fun setUpdating(progress: Double?, text: String?) { updating = text?.let { progress to it }; recompute() }
     @Synchronized fun touch() { lastActivity = SystemClock.uptimeMillis() }
@@ -113,6 +124,7 @@ class Director {
             tool != null -> Face(stateFor(tool!!.first), short(tool!!.second))
             thinking != null -> Face(States.think, short(thinking!!))
             reply != null -> Face(States.speak, short(reply!!))
+            alert != null -> Face(alert!!.first, short(alert!!.second, 34))
             flash != null -> Face(flash!!.first, flash!!.second)
             updating != null -> Face(States.task, updating!!.second)
             conn == Conn.AUTH_NEEDED || conn == Conn.UNPAIRED -> Face(States.auth, if (conn == Conn.UNPAIRED) "Pair me in the Muse app" else "Sign in needed")
@@ -125,6 +137,7 @@ class Director {
             now - lastActivity > AMBIENT_AFTER_MS -> Face(States.ambient, null)
             else -> Face(States.idle, if (conn == Conn.CONNECTING) "Connecting…" else "Hi")
         }
+        States.glowOverride = if (alert != null && f.state == alert!!.first) alertColor else null
         if (f != _face.value) _face.value = f
     }
 
