@@ -8,7 +8,7 @@ listen 4.0
 speak 4.8
 confused 3.0
 approve 2.6
-done 1.9
+done 1.875
 glasses_on 1.9
 glasses_idle 6.0
 glasses_off 1.15
@@ -21,7 +21,7 @@ home 4.0
 battlow 3.0
 charge 2.0
 offline 4.0
-error 2.4
+error 2.375
 rest 9.0
 notify 4.4
 LIST

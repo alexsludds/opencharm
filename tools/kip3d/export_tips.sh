@@ -1,13 +1,14 @@
 #!/bin/bash
 # Usage: bash export_tips.sh <assets dir> [python]
-# Writes <assets>/<clip>/tips.txt: the antenna ball's x y radius (fractions of the frame, origin top-left)
-# for each exported 24 fps frame, computed from the rig without rendering. The launcher uses it to tint
-# the status light with a plugin's colour (Signal blue, WhatsApp green, ...).
+# Writes <assets>/<clip>/tips.txt for every clip and bridge folder: the antenna ball's x y radius
+# (fractions of the frame, origin top-left) per exported 24 fps frame, computed from the rig without
+# rendering. The launcher uses it to tint the status light with a plugin's colour.
 set -e
 cd "$(dirname "$0")"
-ASSETS=$1; PY=${2:-./venv/bin/python}
-grep -E "^\s*[a-z_]+ [0-9.]+\s*$" render_all.sh | while read POSE DUR; do
-  [ -d "$ASSETS/$POSE" ] || { echo "MISSING $POSE"; continue; }
-  $PY kip.py tips --lite --view watch --pose $POSE --res 320 --t0 0 --dur $DUR --out "$ASSETS/$POSE/tips.txt" < /dev/null > /dev/null 2>&1
-  echo "$POSE $(wc -l < "$ASSETS/$POSE/tips.txt") tips, $(ls "$ASSETS/$POSE"/*.webp | wc -l) frames"
+ASSETS=$(cd "$1" && pwd); PY=${2:-./venv/bin/python}
+$PY kip.py manifest --out "$ASSETS/bridges.txt" 2>/dev/null
+$PY kip.py tips --pose ALL --lite --view watch --res 320 --t0 0 --outdir "$ASSETS" < /dev/null 2>/dev/null | grep -c "^tips" | sed 's/$/ clips tracked/'
+for d in "$ASSETS"/*/; do
+  n=$(wc -l < "$d/tips.txt" 2>/dev/null || echo 0); m=$(ls "$d"*.webp 2>/dev/null | wc -l)
+  [ "$n" = "$m" ] || echo "MISMATCH $(basename $d) $n tips, $m frames"
 done

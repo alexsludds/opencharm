@@ -16,11 +16,16 @@ def main():
     ap.add_argument('--frames', default='out_watch'); ap.add_argument('--assets', required=True)
     ap.add_argument('--step', type=int, default=1, help='keep every Nth frame (1 = all 24 fps; must match Kip3D.FPS)')
     ap.add_argument('--quality', type=int, default=75)
+    ap.add_argument('--only-bridges', action='store_true', help='export just the bridge clips')
     a = ap.parse_args()
     total = 0
-    for c in CLIPS:
+    # transition bridges (<clip>__in, <clip>__outN) rendered by render_bridges.sh
+    bridges = sorted(d for d in os.listdir(a.frames) if '__' in d and os.path.isdir(os.path.join(a.frames, d)))
+    if a.only_bridges: CLIPS[:] = []
+    for c in CLIPS + bridges:
         src = sorted(glob.glob(os.path.join(a.frames, c, 'f*.png')))
         if not src: print('MISSING', c); continue
+        if '__' in c and len(src) < 8: print('INCOMPLETE', c); continue
         dst = os.path.join(a.assets, c)
         shutil.rmtree(dst, ignore_errors=True); os.makedirs(dst)
         size = 0
