@@ -41,7 +41,10 @@ class LauncherScreensTest {
     private val shots = File(ctx.getExternalFilesDir(null), "screens").apply { mkdirs() }
 
     @Before fun start() {
-        for (p in listOf("RECORD_AUDIO", "ACCESS_COARSE_LOCATION")) inst.uiAutomation.executeShellCommand("pm grant ${ctx.packageName} android.permission.$p").close()
+        // The command only runs if its output is read to the end.
+        for (p in listOf("RECORD_AUDIO", "ACCESS_COARSE_LOCATION")) {
+            android.os.ParcelFileDescriptor.AutoCloseInputStream(inst.uiAutomation.executeShellCommand("pm grant ${ctx.packageName} android.permission.$p")).use { it.readBytes() }
+        }
         scenario = ActivityScenario.launch(LauncherActivity::class.java)
         SystemClock.sleep(2500)
     }
