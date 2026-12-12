@@ -1,5 +1,5 @@
 """Turns rendered clips (out_watch/<clip>/fNNNN.png, 24 fps, alpha) into the launcher's assets:
-app/src/main/assets/kip3d/<clip>/NNN.webp at 12 fps, lossy WebP with alpha.
+app/src/main/assets/kip3d/<clip>/NNN.webp at 24 fps, lossy WebP with alpha.
 
   python export_assets.py --frames out_watch --assets ../app/src/main/assets/kip3d
   bash export_tips.sh ../../app/src/main/assets/kip3d   # then the antenna positions (it wipes clip folders)
@@ -14,7 +14,7 @@ CLIPS = ['idle', 'wake', 'listen', 'speak', 'confused', 'approve', 'done', 'glas
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--frames', default='out_watch'); ap.add_argument('--assets', required=True)
-    ap.add_argument('--step', type=int, default=2, help='keep every Nth frame (24 fps / 2 = 12 fps)')
+    ap.add_argument('--step', type=int, default=1, help='keep every Nth frame (1 = all 24 fps; must match Kip3D.FPS)')
     ap.add_argument('--quality', type=int, default=75)
     a = ap.parse_args()
     total = 0

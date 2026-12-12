@@ -39,6 +39,13 @@ object SafeBoot {
             // We are a rollback package: the build above us failed.
             p.edit().putInt("rolledBackFrom", code - 1).putString("note", "Rolled back from build ${(code - 1) / 10} after it crashed").commit()
         }
+        if (c is android.app.Application) {
+            val prev = Thread.getDefaultUncaughtExceptionHandler()
+            Thread.setDefaultUncaughtExceptionHandler { t, e ->
+                Telemetry.event("crash", "${e.javaClass.name} on ${t.name}", flush = true)
+                prev?.uncaughtException(t, e)
+            }
+        }
         if (p.getInt("probation", -1) != code) return
         val starts = p.getInt("starts", 0) + 1
         p.edit().putInt("starts", starts).commit()

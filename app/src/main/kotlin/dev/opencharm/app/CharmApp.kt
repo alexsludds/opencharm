@@ -36,6 +36,7 @@ class CharmApp : Application() {
     override fun onCreate() {
         super.onCreate()
         SafeBoot.watch(this) // before anything that could crash
+        Telemetry.start(this)
         store = SecureStore(this)
         settings = Settings(this)
         director = Director()
@@ -48,9 +49,15 @@ class CharmApp : Application() {
         lights = Lights(this, store, settings)
         player = ReplyPlayer(this) { director.onEvent(AgentEvent.Speaking(false)) }
         muse = MuseProvider(this, store, CharmCommands(this), { settings.speakReplies }, { mp3 -> scope.launch { player.play(mp3) } })
-        media = Media(this) { playing, title -> director.setMusic(playing && plugins.isOn("listening"), title) }
+        media = Media(this) { playing, title -> Telemetry.on("music", playing); director.setMusic(playing && plugins.isOn("listening"), title) }
         media.start()
-        scope.launch { provider.events.collect { director.onEvent(it) } }
+        scope.launch {
+            provider.events.collect {
+                if (it is AgentEvent.Connection) Telemetry.conn = it.state.name
+                director.onEvent(it)
+            }
+        }
+        scope.launch { director.face.collect { Telemetry.kipState = it.state.id } }
         provider.start()
         startService(Intent(this, CharmService::class.java))
         updater = Updater(this)

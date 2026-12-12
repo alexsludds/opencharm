@@ -161,6 +161,7 @@ class Updater(private val app: CharmApp) {
 
     /** PackageInstaller session. Device owner: no prompt. Otherwise [InstallResult] shows Android's prompt. */
     fun install(app: Context, apk: File) {
+        Telemetry.event("install", apk.name, flush = true)
         val pi = app.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply { setAppPackageName(app.packageName) }
         val id = pi.createSession(params)

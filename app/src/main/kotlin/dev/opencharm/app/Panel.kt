@@ -206,6 +206,13 @@ class Panel(private val activity: LauncherActivity) : FrameLayout(activity) {
         }
         addView(check)
         addView(row("Auto-install", "When Kip is idle", switch = app.settings.autoUpdate to { on: Boolean -> app.settings.autoUpdate = on }))
+        val bat = row("Battery log", "Reading…")
+        addView(bat)
+        app.scope.launch {
+            val d = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { Telemetry.drainPerHour() }
+            val text = (if (d == null) "Not enough data yet" else "%.1f%% an hour off the charger, last 24 h".format(d)) + ". Kept 30 days"
+            (bat.getChildAt(0) as? LinearLayout)?.let { (it.getChildAt(1) as TextView).text = text }
+        }
     }
 
     private fun brain() = page("Brain") {

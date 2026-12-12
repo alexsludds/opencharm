@@ -277,6 +277,7 @@ class Kip:
         self.build_laptop()
         self.build_sign()
         self.build_props()
+        self.build_cable()
         self.build_world()
 
     def build_materials(self):
@@ -548,6 +549,54 @@ class Kip:
                               cal=[self.cal] + list(self.cal.children_recursive),
                               bulb=[self.bulb_root] + list(self.bulb_root.children_recursive))
 
+    def build_cable(self):
+        """Charging cable, as in the 2D charge state: plugged into Kip's right side, draping to the
+        floor and running off to the right, with green sparks travelling along it into Kip."""
+        d = Vector((0.82, -0.48, -0.36)).normalized()
+        p = BC + Vector((BR.x*d.x, BR.y*d.y, BR.z*d.z))
+        n = Vector((d.x/BR.x, d.y/BR.y, d.z/BR.z)).normalized()
+        self.socket = empty('Socket', self.squash, p)
+        self.socket.rotation_euler = Vector((0, 0, 1)).rotation_difference(n).to_euler()
+        grey = gloss_material('CableGrey', '#9aa0a8', rough=0.35, coat=0.4)
+        dark = gloss_material('PlugGrey', '#6b7078', rough=0.3, coat=0.6)
+        bpy.ops.mesh.primitive_cylinder_add(radius=0.085, depth=0.24, vertices=24)
+        plug = bpy.context.active_object; plug.name = 'Plug'; plug.parent = self.socket
+        plug.location = (0, 0, 0.08); plug.data.materials.append(dark)
+        bv = plug.modifiers.new('bv', 'BEVEL'); bv.width = 0.02; bv.segments = 3
+        for poly in plug.data.polygons: poly.use_smooth = True
+        boot = uvsphere('PlugBoot', (0, 0, 0.23), (0.06, 0.06, 0.08), grey, self.socket, seg=16, rings=8)
+        self.cable = curve_obj('Cable', grey, 0.042)
+        spark = emit_material('Spark', '#7dffb0', 10.0)
+        self.sparks = [uvsphere(f'Spark{i}', (0, 0, 0), (0.08, 0.08, 0.08), spark, None, seg=12, rings=6) for i in range(3)]
+        self.cable_parts = [self.cable, plug, boot] + self.sparks
+
+    def set_cable(self, P):
+        ph = P.get('cable')
+        for o in self.cable_parts: o.hide_render = ph is None
+        if ph is None: return
+        bpy.context.view_layer.update()
+        m = self.socket.matrix_world
+        a = m @ Vector((0, 0, 0.27)); out = (m.to_3x3() @ Vector((0, 0, 1))).normalized()
+        b = a + out*0.30 + Vector((0.10, 0, -0.08))
+        pts = [a, b, Vector((1.45, -0.55, 0.05)), Vector((2.10, -0.35, 0.045)), Vector((3.4, 0.0, 0.045))]
+        set_bezier(self.cable, pts)
+        # sample the curve for the sparks, from the far end towards Kip
+        from mathutils.geometry import interpolate_bezier
+        bp = self.cable.data.splines[0].bezier_points; poly = []
+        for i in range(len(bp)-1):
+            seg_ = interpolate_bezier(bp[i].co, bp[i].handle_right, bp[i+1].handle_left, bp[i+1].co, 24)
+            poly += seg_[:-1] if i < len(bp)-2 else seg_
+        cum = [0.0]
+        for i in range(1, len(poly)): cum.append(cum[-1] + (poly[i]-poly[i-1]).length)
+        visible = 2.6  # only the stretch that is in frame
+        for k, sp in enumerate(self.sparks):
+            u = (ph*2 + k/3) % 1.0
+            dist = visible*(1-u)
+            j = next((i for i, c in enumerate(cum) if c >= dist), len(cum)-1)
+            sp.location = poly[j]
+            sz = math.sin(math.pi*u)**0.5
+            sp.scale = (sz, sz, sz)
+
     MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC']
 
     def set_props(self, P):
@@ -792,6 +841,7 @@ class Kip:
         self.set_glasses(P.get('glasses'))
         self.set_laptop(P.get('laptop', False))
         self.set_props(P)
+        self.set_cable(P)
         sg_ = P.get('sign')
         for q in self.sign_parts: q.hide_render = sg_ is None
         if sg_ is not None:
@@ -1179,6 +1229,7 @@ def pose_charge(t):
     P['lean'] = 0.06*math.sin(ph*2)
     pulse = 0.5 + 0.5*math.sin(ph*2 - math.pi/2)
     P['status'] = ('#00e62e', 0.35 + 0.65*pulse, (tt % 1.0))
+    P['cable'] = tt/per  # charging cable with sparks flowing in, one cycle per loop
     return P
 
 def pose_offline(t):
@@ -1254,7 +1305,7 @@ def main():
     ap.add_argument('--spp', type=int, default=128); ap.add_argument('--start', type=int, default=0)
     ap.add_argument('--end', type=int, default=-1); ap.add_argument('--fps', type=int, default=24)
     ap.add_argument('--t0', type=float, default=0.6); ap.add_argument('--dur', type=float, default=3.8)
-    ap.add_argument('--transparent', action='store_true'); ap.add_argument('--status', default='idle'); ap.add_argument('--gpu', action='store_true'); ap.add_argument('--lite', action='store_true')
+    ap.add_argument('--transparent', action='store_true'); ap.add_argument('--status', default='idle'); ap.add_argument('--gpu', action='store_true'); ap.add_argument('--lite', action='store_true'); ap.add_argument('--step', type=int, default=1)
     a = ap.parse_args()
     global LITE
     LITE = a.lite
@@ -1283,7 +1334,7 @@ def main():
         kip.set_status(*(P['status'] or st))
         kip.render(a.out, a.res, a.spp)
     elif a.mode == 'tips':
-        # Antenna ball position in each exported frame (every 2nd frame at 24 fps = 12 fps), no rendering.
+        # Antenna ball position in each exported frame (every --step'th frame, as export_assets.py), no rendering.
         # Writes x y r per line, as fractions of the frame (origin top-left), for tinting the status light.
         from bpy_extras.object_utils import world_to_camera_view
         kip.set_camera(a.view); r = kip.sc.render; r.resolution_x = r.resolution_y = a.res
@@ -1293,7 +1344,7 @@ def main():
         for f in range(n):
             t = a.t0 + f/a.fps
             for j in range(sub): th = ant.step(fn(t + j*dt), dt)
-            if f % 2: continue
+            if f % a.step: continue
             P = fn(t); kip.apply(P, th); dg.update()
             m = kip.ball.matrix_world; c = m.translation
             cam = kip.sc.camera
