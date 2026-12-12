@@ -23,12 +23,15 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * Playback rules, shared with tools/kip3d/watch_preview.py:
  *  - each launcher state maps to a clip sequence; the last clip loops, earlier ones play once
- *  - entering a glasses state from a non-glasses state plays glasses_on first, leaving one
- *    plays glasses_off first
- *  - a state change cuts with a squash and spring: the old clip ducks for [DUCK] s around
- *    Kip's feet, the new clip takes over at the bottom and springs up over [SPRING] s
- *    (a crossfade between two poses shows ghost arms). One-shot clips hand over directly
- *    because they start and end in the next clip's pose.
+ *  - transitions go through rendered bridges (kip3d/bridges.txt). Every loop clip can be left
+ *    at an exit frame (every 0.5 s); its out-bridge settles Kip into a hub pose (idle, or the
+ *    glasses pose for intellectual work), glasses_on/off move between the two hubs, and the
+ *    next clip's in-bridge carries Kip from the hub into its frame 0. Consecutive frames are
+ *    therefore always close, whatever the two states are.
+ *  - [URGENT] states (listen, mute, alarm, approve) can't wait for an exit: they cut at once
+ *    with a squash and spring into their in-bridge. Without bridges (older asset sets) every
+ *    change uses that cut: the old clip ducks for [DUCK] s around Kip's feet, the new one
+ *    takes over at the bottom and springs up over [SPRING] s.
  *
  * The antenna's colour is baked into the frames. A plugin alert's colour (Signal blue, WhatsApp
  * green, ...) is painted over the antenna ball using assets/kip3d/<clip>/tips.txt, which holds
@@ -42,6 +45,9 @@ class Kip3D(private val assets: AssetManager) {
         /** Kip's feet in the frame, as a fraction of its height: the squash pivot. */
         private const val FEET = 0.80f
         private const val AHEAD = 6
+
+        /** States the user is waiting on: they cut in at once instead of waiting for an exit frame. */
+        val URGENT = setOf("listen", "mute", "alarm", "approve")
 
         /** clip -> (loops, wears glasses) */
         val CLIPS = mapOf(
@@ -77,6 +83,9 @@ class Kip3D(private val assets: AssetManager) {
         /** x, y, radius of the antenna ball per frame, as fractions of the frame; null if not exported. */
         val tips: FloatArray?,
     ) {
+        /** Loop clips: their in-bridge and (exit frame, out-bridge) pairs, from bridges.txt. */
+        var inBridge: Clip? = null
+        val exits = ArrayList<Pair<Int, Clip>>()
         val dur get() = frames.size / FPS
         fun index(t: Double): Int {
             val i = (t * FPS).toInt().coerceAtLeast(0)
@@ -99,13 +108,32 @@ class Kip3D(private val assets: AssetManager) {
     private var leavingStart = 0.0
     private var cutAt = Double.NaN         // when the squash-and-spring began
     private var lastShown: Bitmap? = null
+    private var exitAt = Double.NaN        // when the current loop reaches the exit frame we wait for
+    private var exitPlan: List<Clip> = emptyList()
 
     init {
-        for ((name, spec) in CLIPS) {
-            val files = assets.list("kip3d/$name")?.filter { it.endsWith(".webp") }?.sorted().orEmpty()
-            if (files.isNotEmpty()) clips[name] = Clip(name, files.map { "kip3d/$name/$it" }, spec.first, spec.second, loadTips(name, files.size))
-        }
+        for ((name, spec) in CLIPS) load(name, spec.first, spec.second)?.let { clips[name] = it }
+        try {
+            assets.open("kip3d/bridges.txt").bufferedReader().useLines { lines ->
+                for (line in lines) {
+                    val f = line.trim().split(' ')
+                    val owner = clips[f.getOrNull(2) ?: continue] ?: continue
+                    val b = load(f[0], false, owner.glasses) ?: continue
+                    if (f[1] == "in") owner.inBridge = b
+                    else if (f[1] == "out") owner.exits += (f.getOrNull(3)?.toIntOrNull() ?: continue) to b
+                }
+            }
+        } catch (_: Exception) {}
+        for (c in clips.values) c.exits.sortBy { it.first }
     }
+
+    private fun load(name: String, loop: Boolean, glasses: Boolean): Clip? {
+        val files = assets.list("kip3d/$name")?.filter { it.endsWith(".webp") }?.sorted().orEmpty()
+        return if (files.isEmpty()) null else Clip(name, files.map { "kip3d/$name/$it" }, loop, glasses, loadTips(name, files.size))
+    }
+
+    /** True when every loop clip has its bridges, so transitions can route through them. */
+    private val bridged: Boolean by lazy { clips.values.filter { it.loop }.all { it.inBridge != null && it.exits.isNotEmpty() } }
 
     private fun loadTips(name: String, n: Int): FloatArray? = try {
         val v = assets.open("kip3d/$name/tips.txt").bufferedReader().use { it.readText() }
@@ -131,16 +159,54 @@ class Kip3D(private val assets: AssetManager) {
 
     fun show(stateId: String, now: Double) {
         val target = resolve(stateId) ?: return
-        val wearing = (queue.lastOrNull() ?: cur)?.glasses == true
+        val c = cur
+        if (c == null) { queue.clear(); queue.addAll(target); advance(now); return }
+        // Already there, or already on the way.
+        val pending = exitPlan + queue
+        if (target.size == 1 && (pending.lastOrNull() ?: c) === target[0]) return
+        if (target.size > 1 && (c === target[0] || target[0] in pending)) return
+        if (!bridged || stateId in URGENT) { cut(target, now); return }
+        // Route through the bridges: finish the current move at an exit frame (or at the end of a
+        // bridge or one-shot), settle into its hub, change glasses if needed, then bridge into the target.
+        val lead = ArrayList<Clip>()       // clips that bring Kip to a hub
+        if (c.loop && queue.isEmpty()) {
+            val fi = ((now - curStart) % c.dur) * FPS
+            val next = c.exits.firstOrNull { it.first >= fi } ?: c.exits.first()
+            val wait = (if (next.first >= fi) next.first - fi else c.frames.size - fi + next.first) / FPS
+            exitAt = now + wait
+            lead += next.second
+        } else {
+            // Keep the bridges and one-shots already queued, drop the loop they were heading for.
+            while (queue.isNotEmpty() && queue.last().loop) queue.removeLast()
+            val tail = queue.lastOrNull() ?: c
+            // An in-bridge (or cal_in) ends on a loop's frame 0, which is that loop's first exit.
+            val landing = clips.values.firstOrNull { it.inBridge === tail } ?: if (tail.name == "cal_in") clips["cal"] else null
+            landing?.exits?.firstOrNull()?.let { lead += it.second }
+            exitAt = Double.NaN
+        }
+        val hubGlasses = (lead.lastOrNull() ?: queue.lastOrNull() ?: c).glasses
+        val path = ArrayList<Clip>(lead)
         val wants = target.first().glasses
+        if (wants && !hubGlasses) clips["glasses_on"]?.let { path += it }
+        if (hubGlasses && !wants) clips["glasses_off"]?.let { path += it }
+        if (target.first().loop) target.first().inBridge?.let { path += it }
+        path += target
+        if (!exitAt.isNaN()) exitPlan = path else { queue.addAll(path); exitPlan = emptyList() }
+    }
+
+    /** Squash-and-spring cut: the current clip ducks, the target (via its in-bridge) springs up. */
+    private fun cut(target: List<Clip>, now: Double) {
+        val c = cur ?: return
         val seq = ArrayList<Clip>()
-        if (wants && !wearing) clips["glasses_on"]?.let { seq += it }
-        if (wearing && !wants) clips["glasses_off"]?.let { seq += it }
+        val wearing = (queue.lastOrNull() ?: c).glasses
+        val wants = target.first().glasses
+        if (!bridged) {
+            if (wants && !wearing) clips["glasses_on"]?.let { seq += it }
+            if (wearing && !wants) clips["glasses_off"]?.let { seq += it }
+        } else if (target.first().loop) target.first().inBridge?.let { seq += it }
         seq += target
         queue.clear(); queue.addAll(seq)
-        val c = cur
-        if (c == null) { advance(now); return }
-        // Squash and spring: the current clip keeps playing while it ducks, then hands over.
+        exitAt = Double.NaN; exitPlan = emptyList()
         leaving = c; leavingStart = curStart; cutAt = now
         advance(now + DUCK)
     }
@@ -156,7 +222,12 @@ class Kip3D(private val assets: AssetManager) {
      */
     fun draw(canvas: Canvas, dst: RectF, now: Double, alpha: Float = 1f, glow: Int? = null) {
         var c = cur ?: return
-        // A one-shot clip hands over to the next one when it ends; they share the pose, so no cut.
+        // The loop reached the exit frame we were waiting for: take the out-bridge from here.
+        if (!exitAt.isNaN() && now >= exitAt) {
+            queue.clear(); queue.addAll(exitPlan); advance(exitAt)
+            exitAt = Double.NaN; exitPlan = emptyList(); c = cur!!
+        }
+        // A bridge or one-shot hands over to the next clip when it ends; they share the pose, so no cut.
         while (!c.loop && now - curStart >= c.dur && queue.isNotEmpty()) { advance(curStart + c.dur); c = cur!! }
         val u = now - cutAt
         val ducking = leaving != null && u < DUCK
@@ -219,7 +290,8 @@ class Kip3D(private val assets: AssetManager) {
 
     private fun wanted(c: Clip, t: Double): Set<String> =
         (0..AHEAD).map { c.frames[c.index(t + it / FPS)] }.toSet() +
-            (queue.firstOrNull()?.frames?.take(AHEAD) ?: emptyList())
+            (queue.firstOrNull()?.frames?.take(AHEAD) ?: emptyList()) +
+            (exitPlan.firstOrNull()?.frames?.take(AHEAD) ?: emptyList())
 
     private fun prefetch(c: Clip, t: Double) { for (p in wanted(c, t)) request(p) }
 

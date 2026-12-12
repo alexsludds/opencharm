@@ -1449,6 +1449,14 @@ def main():
     if a.mode == 'bridges':
         for n in BRIDGES: print(n)
         return
+    if a.mode == 'manifest':
+        # kip3d/bridges.txt for the launcher: '<bridge> in <clip>' or '<bridge> out <clip> <exit frame>'
+        lines = []
+        for c in LOOPS:
+            lines.append(f'{c}__in in {c}')
+            for i, te in enumerate(exits(c)): lines.append(f'{c}__out{i} out {c} {round(te*24)}')
+        with open(a.out, 'w') as fh: fh.write('\n'.join(lines) + '\n')
+        return
     global LITE
     LITE = a.lite
     kip = Kip()

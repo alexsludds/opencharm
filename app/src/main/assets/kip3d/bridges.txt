@@ -1,0 +1,165 @@
+idle__in in idle
+idle__out0 out idle 0
+idle__out1 out idle 12
+idle__out2 out idle 24
+idle__out3 out idle 36
+idle__out4 out idle 48
+idle__out5 out idle 60
+idle__out6 out idle 72
+idle__out7 out idle 84
+idle__out8 out idle 96
+idle__out9 out idle 108
+idle__out10 out idle 120
+idle__out11 out idle 132
+idle__out12 out idle 144
+idle__out13 out idle 156
+wake__in in wake
+wake__out0 out wake 0
+wake__out1 out wake 12
+wake__out2 out wake 24
+listen__in in listen
+listen__out0 out listen 0
+listen__out1 out listen 12
+listen__out2 out listen 24
+listen__out3 out listen 36
+listen__out4 out listen 48
+listen__out5 out listen 60
+listen__out6 out listen 72
+listen__out7 out listen 84
+speak__in in speak
+speak__out0 out speak 0
+speak__out1 out speak 12
+speak__out2 out speak 23
+speak__out3 out speak 35
+speak__out4 out speak 46
+speak__out5 out speak 58
+speak__out6 out speak 69
+speak__out7 out speak 81
+speak__out8 out speak 92
+speak__out9 out speak 104
+confused__in in confused
+confused__out0 out confused 0
+confused__out1 out confused 12
+confused__out2 out confused 24
+confused__out3 out confused 36
+confused__out4 out confused 48
+confused__out5 out confused 60
+approve__in in approve
+approve__out0 out approve 0
+approve__out1 out approve 12
+approve__out2 out approve 25
+approve__out3 out approve 37
+approve__out4 out approve 50
+done__in in done
+done__out0 out done 0
+done__out1 out done 11
+done__out2 out done 23
+done__out3 out done 34
+glasses_idle__in in glasses_idle
+glasses_idle__out0 out glasses_idle 0
+glasses_idle__out1 out glasses_idle 12
+glasses_idle__out2 out glasses_idle 24
+glasses_idle__out3 out glasses_idle 36
+glasses_idle__out4 out glasses_idle 48
+glasses_idle__out5 out glasses_idle 60
+glasses_idle__out6 out glasses_idle 72
+glasses_idle__out7 out glasses_idle 84
+glasses_idle__out8 out glasses_idle 96
+glasses_idle__out9 out glasses_idle 108
+glasses_idle__out10 out glasses_idle 120
+glasses_idle__out11 out glasses_idle 132
+think__in in think
+think__out0 out think 0
+think__out1 out think 12
+think__out2 out think 24
+think__out3 out think 36
+think__out4 out think 48
+think__out5 out think 60
+typing__in in typing
+typing__out0 out typing 0
+typing__out1 out typing 12
+typing__out2 out typing 24
+typing__out3 out typing 36
+typing__out4 out typing 48
+typing__out5 out typing 60
+read__in in read
+read__out0 out read 0
+read__out1 out read 12
+read__out2 out read 24
+read__out3 out read 36
+read__out4 out read 48
+read__out5 out read 60
+read__out6 out read 72
+read__out7 out read 84
+read__out8 out read 96
+read__out9 out read 108
+cal__in in cal
+cal__out0 out cal 0
+cal__out1 out cal 12
+cal__out2 out cal 25
+cal__out3 out cal 37
+cal__out4 out cal 49
+cal__out5 out cal 62
+cal__out6 out cal 74
+cal__out7 out cal 86
+cal__out8 out cal 99
+cal__out9 out cal 111
+cal__out10 out cal 123
+cal__out11 out cal 136
+cal__out12 out cal 148
+cal__out13 out cal 160
+home__in in home
+home__out0 out home 0
+home__out1 out home 12
+home__out2 out home 24
+home__out3 out home 36
+home__out4 out home 48
+home__out5 out home 60
+home__out6 out home 72
+home__out7 out home 84
+battlow__in in battlow
+battlow__out0 out battlow 0
+battlow__out1 out battlow 12
+battlow__out2 out battlow 24
+battlow__out3 out battlow 36
+battlow__out4 out battlow 48
+battlow__out5 out battlow 60
+charge__in in charge
+charge__out0 out charge 0
+charge__out1 out charge 12
+charge__out2 out charge 24
+charge__out3 out charge 36
+offline__in in offline
+offline__out0 out offline 0
+offline__out1 out offline 12
+offline__out2 out offline 24
+offline__out3 out offline 36
+offline__out4 out offline 48
+offline__out5 out offline 60
+offline__out6 out offline 72
+offline__out7 out offline 84
+error__in in error
+error__out0 out error 0
+error__out1 out error 12
+error__out2 out error 23
+error__out3 out error 35
+error__out4 out error 46
+rest__in in rest
+rest__out0 out rest 0
+rest__out1 out rest 12
+rest__out2 out rest 24
+rest__out3 out rest 36
+rest__out4 out rest 48
+rest__out5 out rest 60
+rest__out6 out rest 72
+rest__out7 out rest 84
+rest__out8 out rest 96
+rest__out9 out rest 108
+rest__out10 out rest 120
+rest__out11 out rest 132
+rest__out12 out rest 144
+rest__out13 out rest 156
+rest__out14 out rest 168
+rest__out15 out rest 180
+rest__out16 out rest 192
+rest__out17 out rest 204

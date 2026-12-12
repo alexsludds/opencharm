@@ -6,6 +6,7 @@
 set -e
 cd "$(dirname "$0")"
 ASSETS=$(cd "$1" && pwd); PY=${2:-./venv/bin/python}
+$PY kip.py manifest --out "$ASSETS/bridges.txt" 2>/dev/null
 $PY kip.py tips --pose ALL --lite --view watch --res 320 --t0 0 --outdir "$ASSETS" < /dev/null 2>/dev/null | grep -c "^tips" | sed 's/$/ clips tracked/'
 for d in "$ASSETS"/*/; do
   n=$(wc -l < "$d/tips.txt" 2>/dev/null || echo 0); m=$(ls "$d"*.webp 2>/dev/null | wc -l)
