@@ -54,15 +54,21 @@ jobs:
       - name: Make a GIF of the run
         if: always()
         run: |
-          [ -f screens/run.mp4 ] || exit 0
+          ls screens/run*.mp4 >/dev/null 2>&1 || exit 0
           sudo apt-get install -y -qq ffmpeg >/dev/null
+          # The recording comes in up to three segments: join them.
+          for f in screens/run[0-9].mp4; do echo "file '$(basename "$f")'"; done > screens/parts.txt
+          ffmpeg -loglevel error -y -f concat -safe 0 -i screens/parts.txt -c copy screens/run.mp4
+          rm -f screens/run[0-9].mp4 screens/parts.txt
+          # A small MP4 too, printed in the log so it can be shared without artifact access.
+          ffmpeg -loglevel error -y -i screens/run.mp4 -vf "scale=360:-2" -c:v libx264 -crf 32 -preset slow -an screens/run-small.mp4
           ffmpeg -loglevel error -y -i screens/run.mp4 -vf "fps=8,scale=240:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96[p];[b][p]paletteuse" screens/run.gif
           ls -la screens
 
       - name: Screenshots in the log (for reviewers without artifact access)
         if: always()
         run: |
-          for f in screens/*.png screens/run.gif; do
+          for f in screens/*.png screens/run.gif screens/run-small.mp4; do
             [ -f "$f" ] || continue
             echo "=== SCREEN $(basename "$f")"
             base64 -w 76 "$f"

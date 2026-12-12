@@ -18,14 +18,20 @@ adb shell cmd package set-home-activity dev.opencharm.app/.LauncherActivity || t
 adb shell am start -W -n dev.opencharm.app/.LauncherActivity
 sleep 4
 
-adb shell screenrecord --bit-rate 2000000 --time-limit 180 /sdcard/run.mp4 &
+# screenrecord stops at 3 minutes, so record back-to-back segments until the test ends.
+rm -f .stoprec
+( for i in 1 2 3; do
+    [ -f .stoprec ] && break
+    adb shell screenrecord --bit-rate 2000000 --time-limit 170 /sdcard/run$i.mp4
+  done ) &
 REC=$!
 sleep 2
 adb shell am instrument -w -r dev.opencharm.app.test/androidx.test.runner.AndroidJUnitRunner | tee instrument.log
 sleep 2
+touch .stoprec
 adb shell pkill -INT screenrecord || true
 wait $REC 2>/dev/null || true
 sleep 2
 adb pull /sdcard/Android/data/dev.opencharm.app/files/screens/. "$OUT/" || true
-adb pull /sdcard/run.mp4 "$OUT/run.mp4" || true
+for i in 1 2 3; do adb pull /sdcard/run$i.mp4 "$OUT/run$i.mp4" 2>/dev/null || true; done
 grep -q "OK (" instrument.log

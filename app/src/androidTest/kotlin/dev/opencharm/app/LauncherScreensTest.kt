@@ -128,5 +128,18 @@ class LauncherScreensTest {
         shot("11-offline-timer")
         assertNotNull(app.timers.running)
         onMain { app.timers.cancel(); app.director.setTimer(null, "") }
+
+        // A tour of Kip's moods, so the recording shows each 3D clip (or its stand-in).
+        val tour = listOf(
+            "listen" to "Listening", "think" to "Thinking", "email" to "Writing an email",
+            "read" to "Reading", "cal" to "Checking your calendar", "approve" to "Send it?",
+            "done" to "Done", "confused" to "Say again?", "home" to "Lights on",
+            "battlow" to "Battery low", "charge" to "Charging", "idle" to "Hi",
+        )
+        for ((i, step) in tour.withIndex()) {
+            onMain { app.director.show(dev.opencharm.kip.States.byId(step.first), step.second, 6000) }
+            SystemClock.sleep(3500)
+            shot("%02d-mood-%s".format(12 + i, step.first))
+        }
     }
 }
