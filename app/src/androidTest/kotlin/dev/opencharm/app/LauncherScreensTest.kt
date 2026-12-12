@@ -12,6 +12,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import kotlinx.coroutines.runBlocking
@@ -83,38 +84,42 @@ class LauncherScreensTest {
         assertNotNull(device.wait(Until.findObject(By.text("Read aloud on tap")), 3000))
         shot("04-signal-settings")
         device.pressBack(); device.pressBack()
-        assertNotNull(device.wait(Until.findObject(By.text("Brain")), 3000))
-        device.findObject(By.text("Brain")).click()
+        assertNotNull(device.wait(Until.findObject(By.text("Plugins")), 3000))
+        // Brain is further down the panel: scroll to it.
+        val brain = device.findObject(By.scrollable(true)).scrollUntil(Direction.DOWN, Until.findObject(By.text("Brain")))
+        assertNotNull("Brain row reachable by scrolling", brain)
+        shot("05-panel-scrolled")
+        brain.click()
         assertNotNull(device.wait(Until.findObject(By.text("Offline only")), 3000))
-        shot("05-brain")
+        shot("06-brain")
         device.pressBack(); device.pressBack()
         assertTrue("panel closes", device.wait(Until.gone(By.text("Plugins")), 3000))
 
         // A Signal message: Kip holds up the letter, antenna in Signal blue.
         onMain { app.plugins.onNotification(sbn("org.thoughtcrime.securesms", "Sam", "still on for 7?", 1)) }
-        shot("06-signal-message")
+        shot("07-signal-message")
         assertTrue(app.director.face.value.status!!.startsWith("Sam:"))
         onMain { app.plugins.tap() } // seen
 
         onMain { app.plugins.onNotification(sbn("com.whatsapp", "Jo", "running 10 min late", 2)) }
-        shot("07-whatsapp-message")
+        shot("08-whatsapp-message")
         onMain { app.plugins.tap() }
 
         // A texted code: the alert names the sender, never the digits.
         onMain { app.plugins.onNotification(sbn("com.google.android.apps.messaging", "Bank", "Your verification code is 482913", 3)) }
-        shot("08-code-alert")
+        shot("09-code-alert")
         val status = app.director.face.value.status!!
         assertEquals("Code from Bank", status)
         assertFalse(status.contains("482913"))
         // Tapping asks for a PIN first (none set yet: choose one).
         device.click(w / 2, h / 2)
         SystemClock.sleep(600)
-        shot("09-pin-pad")
+        shot("10-pin-pad")
         device.pressBack()
 
         // Offline: a spoken command handled on the watch.
         runBlocking { app.offline.handle("set a timer for 5 minutes") }
-        shot("10-offline-timer")
+        shot("11-offline-timer")
         assertNotNull(app.timers.running)
         onMain { app.timers.cancel(); app.director.setTimer(null, "") }
     }

@@ -47,18 +47,39 @@ jobs:
           target: default
           arch: x86
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          # The LOKMAT's screen: 466 x 466.
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -skin 466x466
           script: |
-            adb shell wm size 466x466
             adb shell wm density 300
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             adb shell pm grant dev.opencharm.app android.permission.RECORD_AUDIO
             adb shell pm grant dev.opencharm.app android.permission.ACCESS_COARSE_LOCATION
             adb shell cmd notification allow_listener dev.opencharm.app/dev.opencharm.app.MediaListener || true
+            (adb shell screenrecord --bit-rate 2000000 --time-limit 180 /sdcard/run.mp4 >/dev/null 2>&1 &) ; sleep 2
             adb shell am instrument -w -r dev.opencharm.app.test/androidx.test.runner.AndroidJUnitRunner | tee instrument.log
+            sleep 2; adb shell pkill -INT screenrecord || true; sleep 3
             mkdir -p screens && adb pull /sdcard/Android/data/dev.opencharm.app/files/screens/. screens/ || true
+            adb pull /sdcard/run.mp4 screens/run.mp4 || true
             grep -q "OK (" instrument.log
+
+      - name: Make a GIF of the run
+        if: always()
+        run: |
+          [ -f screens/run.mp4 ] || exit 0
+          sudo apt-get install -y -qq ffmpeg >/dev/null
+          ffmpeg -loglevel error -y -i screens/run.mp4 -vf "fps=10,scale=300:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96[p];[b][p]paletteuse" screens/run.gif
+          ls -la screens
+
+      - name: Screenshots in the log (for reviewers without artifact access)
+        if: always()
+        run: |
+          for f in screens/*.png screens/run.gif; do
+            [ -f "$f" ] || continue
+            echo "=== SCREEN $(basename "$f")"
+            python3 -c "import base64,sys; print(base64.b64encode(open(sys.argv[1],'rb').read()).decode())" "$f"
+            echo "=== END"
+          done
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -67,13 +88,3 @@ jobs:
           path: |
             screens/
             instrument.log
-
-      - name: Screenshots in the log (for reviewers without artifact access)
-        if: always()
-        run: |
-          for f in screens/*.png; do
-            [ -f "$f" ] || continue
-            echo "=== SCREEN $(basename "$f")"
-            python3 -c "import base64,sys; print(base64.b64encode(open(sys.argv[1],'rb').read()).decode())" "$f"
-            echo "=== END"
-          done
