@@ -137,8 +137,8 @@ class LauncherScreensTest {
             "battlow" to "Battery low", "charge" to "Charging", "idle" to "Hi",
         )
         for ((i, step) in tour.withIndex()) {
-            onMain { app.director.show(dev.opencharm.kip.States.byId(step.first), step.second, 6000) }
-            SystemClock.sleep(3500)
+            onMain { app.director.show(dev.opencharm.kip.States.byId(step.first), step.second, 8000) }
+            SystemClock.sleep(4600)
             shot("%02d-mood-%s".format(12 + i, step.first))
         }
     }
