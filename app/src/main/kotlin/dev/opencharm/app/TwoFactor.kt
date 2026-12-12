@@ -198,7 +198,7 @@ class PinPad(context: Context, private val title: String, private val onPin: (St
     private val keys = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "✕", "0", "✓")
     private val rects = ArrayList<RectF>()
 
-    init { setBackgroundColor(Color.BLACK); isClickable = true }
+    init { setBackgroundColor(Color.BLACK); isClickable = true; contentDescription = "PIN pad" }
 
     fun clear() { entered = ""; invalidate() }
 
