@@ -559,6 +559,7 @@ class Kip:
             self.letter.location = Vector((0, -1.12, 0.70)) + Vector(L.get('off', (0, 0, 0)))
             self.letter.rotation_euler = (L.get('tilt', -0.15), 0, 0)
             self.letter_flip.rotation_euler = (-math.pi*L.get('flip', 0.0), 0, 0)
+            self.letter_flip.scale = (1, 1, max(0.02, 1 - seg(L.get('flip', 0.0), 0.45, 0.92)))
         C = P.get('cal')
         if C is not None:
             self.cal.location = Vector((0, -1.15, 0.42)) + Vector(C.get('off', (0, 0, 0)))
