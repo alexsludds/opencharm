@@ -174,6 +174,7 @@ class Kip3D(private val assets: AssetManager) {
             }
             sy = 1 - sq; sx = 1 + sq * 0.6f
         } else { leaving = null; cutAt = Double.NaN }
+        if (frame == null) Telemetry.miss()
         (frame ?: lastShown)?.let {
             paint.alpha = (255 * alpha).toInt()
             canvas.save()
@@ -226,7 +227,9 @@ class Kip3D(private val assets: AssetManager) {
         if (cache.containsKey(path) || !pending.add(path)) return
         bg.post {
             try {
+                val t0 = System.nanoTime()
                 assets.open(path).use { s -> BitmapFactory.decodeStream(s)?.let { cache[path] = it } }
+                Telemetry.decode((System.nanoTime() - t0) / 1e6)
             } catch (_: Exception) {
             } finally { pending.remove(path) }
         }
