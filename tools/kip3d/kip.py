@@ -1158,8 +1158,8 @@ def pose_approve(t):
     return P
 
 def pose_done(t):
-    """Crouch, jump with arms up, happy landing (the watch adds confetti). 1.9 s loop."""
-    P = base(); p = t % 1.9; P['eye'] = 'happy'; P['mouth'] = .55
+    """Crouch, jump with arms up, happy landing (the watch adds confetti). 1.875 s loop."""
+    P = base(); p = (t % 1.875)*(1.9/1.875); P['eye'] = 'happy'; P['mouth'] = .55  # 45 frames at 24 fps
     if p < .3:
         k = ease(p/.3); P['sq'] = -.13*k; P['armL'] = P['armR'] = (.42-.25*k, .5)
     elif p < .95:
@@ -1272,8 +1272,8 @@ def pose_offline(t):
     return P
 
 def pose_error(t):
-    """Something broke: swirl eyes, swaying dizzily (the watch adds circling stars). 2.4 s loop."""
-    P = base(); per = 2.4; tt = t % per; ph = tt/per*TAU
+    """Something broke: swirl eyes, swaying dizzily (the watch adds circling stars). 2.375 s loop."""
+    P = base(); per = 2.375; tt = t % per; ph = tt/per*TAU  # 57 frames: a whole number at 24 fps
     P['eye'] = 'swirl'; P['swirl_rot'] = ph*3
     P['lean'] = 0.14*math.sin(ph); P['y'] = 0.6*abs(math.cos(ph))
     P['smile'] = -0.3; P['mouth'] = 0.0
@@ -1327,9 +1327,9 @@ EXIT_EVERY = 0.5           # seconds between exit frames of a loop
 HUB_N = lambda: pose_idle_wave(0.0)
 HUB_G = lambda: pose_glasses_idle(0.0)
 GLASSES = {'glasses_idle', 'think', 'typing', 'read', 'cal_in', 'cal'}
-LOOPS = dict(idle=7.0, wake=1.5, listen=4.0, speak=4.8, confused=3.0, approve=2.6, done=1.9,
+LOOPS = dict(idle=7.0, wake=1.5, listen=4.0, speak=4.8, confused=3.0, approve=2.6, done=1.875,
              glasses_idle=6.0, think=3.0, typing=3.0, read=5.0, cal=7.2, home=4.0, battlow=3.0,
-             charge=2.0, offline=4.0, error=2.4, rest=9.0)
+             charge=2.0, offline=4.0, error=2.375, rest=9.0)
 PROPS = ('letter', 'cal', 'bulb', 'qmark', 'sign', 'laptop', 'cable')
 
 def arm_pts(P, side):
@@ -1413,7 +1413,7 @@ def bridge_in(clip):
     T = BRIDGE_FRAMES/24
     def pose(t):
         k = (t*24 + 1)/(BRIDGE_FRAMES + 1)
-        return blend(hub(), fn(t - T - 1/24), ease(k))
+        return blend(hub(), fn(t - T), ease(k))  # last frame is B(-1/24), right before B's frame 0
     return pose
 
 def pinned(fn, dur, start=None, end=None, ramp=0.3):
