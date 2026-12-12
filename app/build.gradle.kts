@@ -18,6 +18,7 @@ android {
         val build = (findProperty("buildNumber") as String?)?.toInt() ?: 1
         versionCode = (findProperty("versionCode") as String?)?.toInt() ?: build * 10
         versionName = (findProperty("versionName") as String?) ?: "0.1.$build"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     // Releases must all carry the same signature or Android refuses the update.
@@ -69,4 +70,11 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
+
+    // The emulator test rig (screens, panel, plugins); see .github/workflows/emulator.yml.
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test:rules:1.6.1")
+    androidTestImplementation("androidx.test:core:1.6.1")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
 }

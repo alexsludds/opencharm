@@ -1,0 +1,77 @@
+name: emulator
+
+# The test rig: the launcher on an Android 8.1 emulator shaped like the watch
+# (466 x 466), driven through Kip, the panel, plugins and alerts. Screenshots
+# of every step are uploaded as the "screens" artifact.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  screens:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      # This repo uses SHA-256 object ids, which actions/checkout can't fetch yet.
+      - name: Check out
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${{ github.repository }}"
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          git -c http.extraheader="AUTHORIZATION: basic $auth" fetch -q --depth 1 origin "$GITHUB_REF"
+          git checkout -q --detach FETCH_HEAD
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Build the app and the tests
+        run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
+
+      - name: Run on the watch-shaped emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 27
+          target: default
+          arch: x86
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: |
+            adb shell wm size 466x466
+            adb shell wm density 300
+            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            adb shell cmd notification allow_listener dev.opencharm.app/dev.opencharm.app.MediaListener || true
+            adb shell am instrument -w -r dev.opencharm.app.test/androidx.test.runner.AndroidJUnitRunner | tee instrument.log
+            mkdir -p screens && adb pull /sdcard/Android/data/dev.opencharm.app/files/screens/. screens/ || true
+            grep -q "OK (" instrument.log
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens
+          path: |
+            screens/
+            instrument.log
+
+      - name: Screenshots in the log (for reviewers without artifact access)
+        if: always()
+        run: |
+          for f in screens/*.png; do
+            [ -f "$f" ] || continue
+            echo "=== SCREEN $(basename "$f")"
+            python3 -c "import base64,sys; print(base64.b64encode(open(sys.argv[1],'rb').read()).decode())" "$f"
+            echo "=== END"
+          done
