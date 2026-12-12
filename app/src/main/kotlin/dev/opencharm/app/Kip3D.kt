@@ -28,8 +28,8 @@ import java.util.concurrent.ConcurrentHashMap
  *    glasses pose for intellectual work), glasses_on/off move between the two hubs, and the
  *    next clip's in-bridge carries Kip from the hub into its frame 0. Consecutive frames are
  *    therefore always close, whatever the two states are.
- *  - [URGENT] states (listen, mute, alarm, approve) can't wait for an exit: they cut at once
- *    with a squash and spring into their in-bridge. Without bridges (older asset sets) every
+ *  - [URGENT] states (none by default) don't wait for an exit: they cut at once with a squash
+ *    and spring into their in-bridge. Without bridges (older asset sets) every
  *    change uses that cut: the old clip ducks for [DUCK] s around Kip's feet, the new one
  *    takes over at the bottom and springs up over [SPRING] s.
  *
@@ -46,8 +46,12 @@ class Kip3D(private val assets: AssetManager) {
         private const val FEET = 0.80f
         private const val AHEAD = 6
 
-        /** States the user is waiting on: they cut in at once instead of waiting for an exit frame. */
-        val URGENT = setOf("listen", "mute", "alarm", "approve")
+        /**
+         * States that cut in at once (squash) instead of waiting for an exit frame. Empty: every
+         * change is bridged, at most 0.5 s after the state fires. Add "listen", "mute", "alarm",
+         * "approve" here to trade smoothness for an instant response.
+         */
+        val URGENT: Set<String> = emptySet()
 
         /** clip -> (loops, wears glasses) */
         val CLIPS = mapOf(

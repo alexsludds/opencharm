@@ -29,7 +29,7 @@ STATES = {
     'weather': ['idle'], 'nav': ['think'], 'timer': ['think'], 'alarm': ['wake'], 'auth': ['confused'],
     'mute': ['rest'],
 }
-URGENT = {'listen', 'mute', 'alarm', 'approve'}
+URGENT = set()  # mirror Kip3D.URGENT; --urgent listen,mute,alarm,approve to test instant cuts
 GLASSES = {'glasses_on', 'glasses_idle', 'think', 'typing', 'read', 'cal_in', 'cal'}
 LOOPS = ['idle', 'wake', 'listen', 'speak', 'confused', 'approve', 'done', 'glasses_idle', 'think', 'typing',
          'read', 'cal', 'home', 'battlow', 'charge', 'offline', 'error', 'rest']
@@ -65,7 +65,9 @@ def seam(prev2, a, b, next2):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--assets', required=True); ap.add_argument('--out', default='report')
+    ap.add_argument('--urgent', default='')
     a = ap.parse_args()
+    URGENT.update(x for x in a.urgent.split(',') if x)
     F = Frames(a.assets)
     man = {}
     p = os.path.join(a.assets, 'bridges.txt')
@@ -76,16 +78,15 @@ def main():
                 if f[1] == 'in': man.setdefault(f[2], {})['in'] = f[0]
                 else: man.setdefault(f[2], {}).setdefault('out', []).append((int(f[3]), f[0]))
     targets = {}
-    for s, seq in STATES.items(): targets.setdefault(tuple(seq), []).append(s)
+    for s, seq in STATES.items(): targets.setdefault((tuple(seq), s in URGENT), []).append(s)
     os.makedirs(a.out, exist_ok=True)
     rows = []
     for A in LOOPS:
         FA = F(A)
         if FA is None: continue
         outs = sorted(man.get(A, {}).get('out', []))
-        for seq, states in targets.items():
+        for (seq, urgent), states in targets.items():
             if seq[-1] == A and len(seq) == 1: continue
-            urgent = any(s in URGENT for s in states)
             T0 = seq[0]
             hubA, wants = A in GLASSES, T0 in GLASSES
             glass = 'glasses_on' if wants and not hubA else 'glasses_off' if hubA and not wants else None
@@ -133,7 +134,8 @@ def main():
     print(f'{len(rows)} clip-level edges ({sum(len(r["states"]) for r in rows)} state edges counted by target)')
     print(f'before: {len(bad_b)} edges jump (worst seam over {RATIO}x the motion around it)')
     print(f'after:  {len(bad_a)} of {len(done)} measurable edges jump; {len(rows)-len(done)} not measurable yet')
-    for r in sorted(bad_a, key=lambda r: -r['after'])[:25]:
+    print(f'        of which instant (squash-cut) edges: {sum(r["urgent"] for r in bad_a)}')
+    for r in sorted([r for r in bad_a if not r['urgent']], key=lambda r: -r['after'])[:25]:
         print(f"  {r['src']:>12} -> {r['dst']:<14} {r['after']:5.2f}x ({r['after_jump']:.2f}%) at {r['after_at']}")
     return rows
 
