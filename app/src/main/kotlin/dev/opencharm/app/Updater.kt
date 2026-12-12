@@ -60,6 +60,10 @@ class Updater(private val app: CharmApp) {
     suspend fun check(force: Boolean = false): String = withContext(Dispatchers.IO) {
         if (running) return@withContext "Already checking"
         if (!force && !app.settings.autoUpdate) return@withContext "Auto-update is off".also { lastNote = it }
+        // A debug build (emulator tests, local installs) is signed with the debug key and can't
+        // take a release APK; trying only pops Android's install prompt over the test.
+        if (!force && app.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0)
+            return@withContext "Debug build: auto-update off".also { lastNote = it }
         running = true
         try { checkOnce(force) } catch (e: Exception) { "Update check failed: ${e.message}" } finally { running = false }
             .also { lastNote = it }
