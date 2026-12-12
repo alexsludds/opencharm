@@ -456,17 +456,17 @@ class Kip:
         bpy.ops.mesh.primitive_cube_add(size=1)
         o = bpy.context.active_object; o.name = 'Sign'; o.data.materials.append(paper)
         self.sign_root = empty('SignRoot', self.squash)
-        o.scale = (1.3, 0.03, 0.5); o.parent = self.sign_root
+        o.scale = (1.7, 0.03, 0.52); o.parent = self.sign_root
         bv = o.modifiers.new('bv', 'BEVEL'); bv.width = 0.06; bv.segments = 4
         green = emit_material('CheckGreen', '#00c853', 1.0); redm = emit_material('XRed', '#ff1a10', 1.0)
         grey = gloss_material('Divider', '#b9b2a4', rough=0.7, coat=0.0)
         y = -0.03
-        self.sign_check = empty('CheckRoot', self.sign_root, (-0.33, y, 0.0))
+        self.sign_check = empty('CheckRoot', self.sign_root, (-0.3, y, 0.0))
         ck = curve_obj('Check', green, 0.034, self.sign_check, res=4)
         set_bezier(ck, [(-0.13, 0, 0.0), (-0.04, 0, -0.1), (0.15, 0, 0.13)])
         for sp in ck.data.splines:
             for bp in sp.bezier_points: bp.handle_left_type = bp.handle_right_type = 'VECTOR'
-        self.sign_x = empty('XRoot', self.sign_root, (0.33, y, 0.0))
+        self.sign_x = empty('XRoot', self.sign_root, (0.3, y, 0.0))
         for pts in (((-0.12, 0, -0.12), (0.12, 0, 0.12)), ((-0.12, 0, 0.12), (0.12, 0, -0.12))):
             xc = curve_obj('X', redm, 0.034, self.sign_x, res=4); set_bezier(xc, list(pts))
         dv = curve_obj('Divider', grey, 0.008, self.sign_root, res=2)
@@ -796,7 +796,7 @@ class Kip:
         if sg_ is not None:
             self.sign_root.location = (0, -1.12, 0.62 + sg_)
             pk = P.get('signpick', 0.0)  # -1 check highlighted, +1 X highlighted
-            cs = 1.0 + 0.25*max(0.0, -pk); xs = 1.0 + 0.25*max(0.0, pk)
+            cs = 0.9 + 0.2*max(0.0, -pk); xs = 0.9 + 0.2*max(0.0, pk)
             self.sign_check.scale = (cs, cs, cs); self.sign_x.scale = (xs, xs, xs)
 
     def render(self, path, res, spp):
@@ -1074,7 +1074,7 @@ def pose_approve(t):
     P['lookX'] = side*.85*k - side*.85*(1-k); P['lookY'] = .1; P['eyeScale'] = 1.12; P['smile'] = .25
     P['blink'] = blinkOf(tt, per, 1.1); P['sq'] += .008*math.sin(tt/per*TAU)
     bob = math.sin(tt/per*TAU*2)*0.03
-    P['armL'] = (-0.62, -1.15, 0.62+bob); P['armR'] = (0.62, -1.15, 0.62+bob); P['sign'] = bob
+    P['armL'] = (-0.84, -1.13, 0.62+bob); P['armR'] = (0.84, -1.13, 0.62+bob); P['sign'] = bob
     P['signpick'] = side*k
     f = (tt % .65)/.65; P['fR'] = (0, -3*max(0, math.sin(f*TAU)))
     P['status'] = ('#ffd24a', 0.5 + 0.4*abs(math.sin(tt/per*TAU*2)), 0)
