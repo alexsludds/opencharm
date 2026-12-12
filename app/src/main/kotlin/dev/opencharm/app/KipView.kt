@@ -43,7 +43,10 @@ class KipView(context: Context) : View(context) {
         canvas.translate(((width - size) / 2).toFloat(), ((height - size) / 2).toFloat())
         val id = renderer.state.id
         val use3d = kip3d.covers(id)
+        // The 2D renderer leaves the canvas scaled to its 200-unit space; undo that before the 3D frame.
+        canvas.save()
         renderer.frame(AndroidSurface(canvas), size, now(), status, subtitle, clockFmt.format(Date()), character = !use3d)
+        canvas.restore()
         if (use3d) {
             // Same box the 2D Kip occupies: between the clock and the status line.
             val h = (size * 0.80).toFloat(); val cx = (size / 2).toFloat(); val cy = (size * 0.48).toFloat()
