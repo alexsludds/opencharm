@@ -570,6 +570,19 @@ class Kip:
         self.sparks = [uvsphere(f'Spark{i}', (0, 0, 0), (0.08, 0.08, 0.08), spark, None, seg=12, rings=6) for i in range(3)]
         self.cable_parts = [self.cable, plug, boot] + self.sparks
 
+    def set_prop_scales(self, S):
+        """Bridges grow props in and shrink them out: S maps prop name -> 0..1."""
+        k = lambda n: max(1e-3, S.get(n, 1.0))
+        self.letter.scale = (k('letter'),)*3
+        c = 0.85*k('cal'); self.cal.scale = (c, c, c)
+        self.laptop.scale = (k('laptop'),)*3
+        self.sign_root.scale = (k('sign'),)*3
+        q = self.qmark.scale.x*k('qmark'); self.qmark.scale = (q, q, q)
+        self.bulb_root.location.z += 2.6*(1 - k('bulb'))
+        self.socket.scale = (k('cable'),)*3
+        self.cable.data.bevel_depth = 0.042*k('cable')
+        for sp in self.sparks: sp.scale = sp.scale*k('cable')
+
     def set_cable(self, P):
         ph = P.get('cable')
         for o in self.cable_parts: o.hide_render = ph is None
@@ -808,7 +821,9 @@ class Kip:
             spec = P['armL'] if side == 'L' else P['armR']
             S = Vector((sg*0.80, -0.30, 0.86))
             L1, L2 = 16*s*1.05, 15*s*1.05
-            if len(spec) == 3 or spec == 'G':
+            if isinstance(spec, dict):
+                e, h = Vector(spec['e']), Vector(spec['h'])
+            elif len(spec) == 3 or spec == 'G':
                 T = Vector(spec) if spec != 'G' else self.grab_target(P, sg)
                 e, h = ik(S, T, L1, L2, Vector((sg*1.0, 0.2, -0.7)))
             else:
@@ -842,6 +857,7 @@ class Kip:
         self.set_laptop(P.get('laptop', False))
         self.set_props(P)
         self.set_cable(P)
+        self.set_prop_scales(P.get('pscale', {}))
         sg_ = P.get('sign')
         for q in self.sign_parts: q.hide_render = sg_ is None
         if sg_ is not None:
@@ -1291,11 +1307,133 @@ class Antenna:
         self.v += acc*dt; self.th = cl(self.th+self.v*dt, -1.2, 1.2)
         return self.th
 
+# ---------------------------------------------------------------- transitions
+# Every loop clip starts at frame 0 and can be left at a few "exit" frames. A transition plays
+#   A until its next exit -> A__outK (blends to A's hub) -> [glasses_on/off] -> B__in (hub to B) -> B
+# so no two frames shown back to back are ever far apart. Hubs: N (idle, no glasses) and G (glasses).
+BRIDGE_FRAMES = 8          # 1/3 s at 24 fps
+EXIT_EVERY = 0.5           # seconds between exit frames of a loop
+HUB_N = lambda: pose_idle_wave(0.0)
+HUB_G = lambda: pose_glasses_idle(0.0)
+GLASSES = {'glasses_idle', 'think', 'typing', 'read', 'cal_in', 'cal'}
+LOOPS = dict(idle=7.0, wake=1.5, listen=4.0, speak=4.8, confused=3.0, approve=2.6, done=1.9,
+             glasses_idle=6.0, think=3.0, typing=3.0, read=5.0, cal=7.2, home=4.0, battlow=3.0,
+             charge=2.0, offline=4.0, error=2.4, rest=9.0)
+PROPS = ('letter', 'cal', 'bulb', 'qmark', 'sign', 'laptop', 'cable')
+
+def arm_pts(P, side):
+    """Elbow and hand of one arm, as Kip.apply places them."""
+    sg = -1 if side == 'L' else 1
+    spec = P['armL'] if side == 'L' else P['armR']
+    if isinstance(spec, dict): return Vector(spec['e']), Vector(spec['h'])
+    S = Vector((sg*0.80, -0.30, 0.86)); L1, L2 = 16*U*1.05, 15*U*1.05
+    if len(spec) == 3 or spec == 'G':
+        if spec == 'G':
+            G = P.get('glasses') or {}
+            T = Vector((0, -0.93, 1.30)) + Vector(G.get('off', (0, 0, 0))) + Vector((sg*0.56, -0.02, -0.02))
+        else: T = Vector(spec)
+        return ik(S, T, L1, L2, Vector((sg*1.0, 0.2, -0.7)))
+    a1, a2 = spec; fw = P['fwdL'] if side == 'L' else P['fwdR']
+    e = S + Vector((sg*L1*math.sin(a1), -0.06 - 0.5*fw, -L1*math.cos(a1)))
+    return e, e + Vector((sg*L2*math.sin(a1+a2), -0.08 - 0.6*fw, -L2*math.cos(a1+a2)))
+
+def _lerp_any(a, b, k):
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)) and not isinstance(a, bool): return lerp(a, b, k)
+    if isinstance(a, tuple) and isinstance(b, tuple) and len(a) == len(b) and all(isinstance(x, (int, float)) for x in a + b):
+        return tuple(lerp(x, y, k) for x, y in zip(a, b))
+    if isinstance(a, dict) and isinstance(b, dict):
+        return {n: (_lerp_any(a[n], b[n], k) if n in a and n in b else (a if n in a else b)[n]) for n in set(a) | set(b)}
+    return a if k < 0.5 else b
+
+def _status(P):
+    return P['status'] or ('#5fd3c6', 0.6, 0)
+
+def blend(A, B, k):
+    """Pose between A (k=0) and B (k=1). Props only one side has grow or shrink; eyes swap behind a blink."""
+    k = cl(k, 0.0, 1.0); P = base()
+    for n in set(A) | set(B):
+        if n in ('armL', 'armR', 'status', 'eye', 'pscale', 'glasses') or n in PROPS: continue
+        if n in A and n in B: P[n] = _lerp_any(A[n], B[n], k)
+        else: P[n] = A.get(n, B.get(n))
+    for side in ('L', 'R'):
+        ea, ha = arm_pts(A, side); eb, hb = arm_pts(B, side)
+        P['arm' + side] = dict(e=tuple(ea.lerp(eb, k)), h=tuple(ha.lerp(hb, k)))
+    ca, la, xa = _status(A); cb, lb, xb = _status(B)
+    ra, rb = hexlin(ca), hexlin(cb)
+    mix = [lerp(ra[i], rb[i], k) for i in range(3)]
+    srgb = lambda v: (v*12.92 if v <= 0.0031308 else 1.055*v**(1/2.4) - 0.055)
+    P['status'] = ('#%02x%02x%02x' % tuple(int(cl(srgb(v), 0, 1)*255 + 0.5) for v in mix), lerp(la, lb, k), lerp(xa, xb, k) if xa > 0 and xb > 0 else (xa if k < 0.5 else xb))
+    if A['eye'] != B['eye']:
+        P['eye'] = A['eye'] if k < 0.5 else B['eye']
+        P['blink'] = max(P['blink'], 1 - abs(k - 0.5)/0.22) if abs(k - 0.5) < 0.22 else P['blink']
+    else: P['eye'] = A['eye']
+    ga, gb = A.get('glasses'), B.get('glasses')
+    P['glasses'] = _lerp_any(ga, gb, k) if ga is not None and gb is not None else (ga if k < 0.5 else gb)
+    sc = {}
+    absent = lambda v: v is None or v is False
+    for n in PROPS:
+        va, vb = A.get(n), B.get(n)
+        if absent(va) and absent(vb): P[n] = False if n == 'laptop' else None; continue
+        if not absent(va) and not absent(vb): P[n] = _lerp_any(va, vb, k); continue
+        P[n] = vb if absent(va) else va
+        sc[n] = ease(k) if absent(va) else ease(1 - k)
+        sc[n] *= (B if absent(va) else A).get('pscale', {}).get(n, 1.0)
+    P['pscale'] = sc
+    return P
+
+def hub_of(clip): return HUB_G if clip in GLASSES else HUB_N
+
+def exits(clip):
+    """Exit times of a loop clip, in seconds; each one is an exact frame."""
+    n = max(1, round(LOOPS[clip]/EXIT_EVERY))
+    return [round(i*LOOPS[clip]/n*24)/24 for i in range(n)]
+
+def bridge_out(clip, t_exit):
+    """Leaves CLIP at t_exit and settles into its hub over BRIDGE_FRAMES frames (A keeps moving meanwhile)."""
+    fn, hub = POSES[clip], hub_of(clip)
+    def pose(t):  # t: seconds since the exit frame
+        k = (t*24 + 1)/(BRIDGE_FRAMES + 1)
+        return blend(fn(t_exit + t), hub(), ease(k))
+    return pose
+
+def bridge_in(clip):
+    """Leaves the hub and arrives at CLIP's frame 0 (B already moving, so its motion carries on)."""
+    fn, hub = POSES[clip], hub_of(clip)
+    T = BRIDGE_FRAMES/24
+    def pose(t):
+        k = (t*24 + 1)/(BRIDGE_FRAMES + 1)
+        return blend(hub(), fn(t - T - 1/24), ease(k))
+    return pose
+
+def pinned(fn, dur, start=None, end=None, ramp=0.3):
+    """A one-shot whose first and last moments are eased onto hub poses, so it joins them exactly."""
+    def pose(t):
+        P = fn(t)
+        if start is not None and t < ramp: P = blend(start(), P, ease(t/ramp))
+        if end is not None and t > dur - ramp: P = blend(P, end(), ease((t - (dur - ramp))/ramp))
+        return P
+    return pose
+
 POSES = dict(wave=pose_idle_wave, rest=pose_rest, notify=pose_notify, glasses_on=pose_glasses_on,
              glasses_idle=pose_glasses_idle, glasses_off=pose_glasses_off, glasses_demo=pose_glasses_demo, typing=pose_typing, idle=pose_idle_wave, wake=pose_wake, listen=pose_listen,
              speak=pose_speak, confused=pose_confused, approve=pose_approve, done=pose_done,
              think=pose_think, read=pose_read, cal_in=pose_cal_in, cal=pose_cal, battlow=pose_battlow,
              charge=pose_charge, offline=pose_offline, error=pose_error, home=pose_home)
+# One-shots that join hubs: glasses_on N->G, glasses_off G->N, cal_in G->cal, notify N->N.
+POSES['glasses_on'] = pinned(pose_glasses_on, GLASS_DUR, HUB_N, HUB_G)
+POSES['glasses_off'] = pinned(pose_glasses_off, 1.15, HUB_G, HUB_N)
+POSES['cal_in'] = pinned(pose_cal_in, 1.4, HUB_G, None)
+POSES['notify'] = pinned(pose_notify, 4.4, HUB_N, HUB_N)
+
+def register_bridges():
+    """Adds <clip>__in and <clip>__out<i> poses; returns {name: frames}."""
+    out = {}
+    for c in LOOPS:
+        POSES[c + '__in'] = bridge_in(c); out[c + '__in'] = BRIDGE_FRAMES
+        for i, te in enumerate(exits(c)):
+            POSES[f'{c}__out{i}'] = bridge_out(c, te); out[f'{c}__out{i}'] = BRIDGE_FRAMES
+    return out
+BRIDGES = register_bridges()
 
 def main():
     ap = argparse.ArgumentParser()
@@ -1307,6 +1445,9 @@ def main():
     ap.add_argument('--t0', type=float, default=0.6); ap.add_argument('--dur', type=float, default=3.8)
     ap.add_argument('--transparent', action='store_true'); ap.add_argument('--status', default='idle'); ap.add_argument('--gpu', action='store_true'); ap.add_argument('--lite', action='store_true'); ap.add_argument('--step', type=int, default=1)
     a = ap.parse_args()
+    if a.mode == 'bridges':
+        for n in BRIDGES: print(n)
+        return
     global LITE
     LITE = a.lite
     kip = Kip()
