@@ -496,13 +496,13 @@ class Kip:
             cu = bpy.data.curves.new(name+'Txt', 'FONT'); cu.body = 'JAN'; cu.align_x = 'CENTER'; cu.align_y = 'CENTER'
             cu.size = 0.30; cu.extrude = 0.004
             tx = bpy.data.objects.new(name+'Txt', cu); self.sc.collection.objects.link(tx)
-            tx.data.materials.append(ink); tx.parent = parent; tx.location = (0, -0.012, -0.44); tx.rotation_euler = (math.pi/2, 0, 0)
+            tx.data.materials.append(ink); tx.parent = parent; tx.location = (0, -0.012, -0.37); tx.rotation_euler = (math.pi/2, 0, 0)
             # dots for days
             for r in range(3):
                 for c in range(5):
                     bpy.ops.mesh.primitive_uv_sphere_add(radius=0.018, segments=8, ring_count=6)
                     d = bpy.context.active_object; d.data.materials.append(self.m_ink); d.parent = parent
-                    d.location = (-0.28 + c*0.14, -0.012, -0.63 - r*0.07)
+                    d.location = (-0.28 + c*0.14, -0.012, -0.56 - r*0.065)
             return tx
         under = empty('CalUnder', self.cal, (0, -0.03, 0.40)); self.cal_under_txt = page(under, 'CalU')
         self.cal_flip = empty('CalFlip', self.cal, (0, -0.045, 0.40)); self.cal_flip_txt = page(self.cal_flip, 'CalF')
