@@ -52,7 +52,7 @@ jobs:
           RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
           RELEASE_KEY_ALIAS: opencharm
         run: |
-          ./gradlew :muse-core:test :kip:test :kasa:test :otp:test :app:assembleRelease -PbuildNumber=${{ github.run_number }}
+          ./gradlew :muse-core:test :kip:test :kasa:test :otp:test :intents:test :app:assembleRelease -PbuildNumber=${{ github.run_number }}
           cp app/build/outputs/apk/release/app-release.apk opencharm.apk
           sha256sum opencharm.apk > opencharm.apk.sha256
 

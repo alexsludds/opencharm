@@ -41,7 +41,7 @@ jobs:
         run: pip install cryptography websockets
 
       - name: Protocol, Kip and Kasa tests
-        run: ./gradlew :muse-core:test :kip:test :kasa:test :otp:test -DmuseSdk=$GITHUB_WORKSPACE/muse-gadget-sdk -Dpython=python
+        run: ./gradlew :muse-core:test :kip:test :kasa:test :otp:test :intents:test -DmuseSdk=$GITHUB_WORKSPACE/muse-gadget-sdk -Dpython=python
 
       - name: Build the APK
         run: ./gradlew :app:assembleRelease

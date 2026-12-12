@@ -212,6 +212,9 @@ class Panel(private val activity: LauncherActivity) : FrameLayout(activity) {
         addView(row(app.provider.name, connText(), dot = GREEN))
         addView(row("Claude", "Coming later").apply { alpha = .45f })
         addView(row("OpenAI", "Coming later").apply { alpha = .45f })
+        addView(row("Offline only", "Never use the agent; timers, lights, music and messages work on the watch",
+            switch = app.settings.offlineOnly to { on: Boolean -> app.settings.offlineOnly = on }))
+        addView(row("Watch voice", if (app.voice.canDictate) "Offline speech ready" else "Install Speech Services by Google for offline speech"))
         addView(row("Speak replies", "Read the agent's answers aloud", switch = app.settings.speakReplies to { on: Boolean -> app.settings.speakReplies = on }))
     }
 

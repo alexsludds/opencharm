@@ -41,6 +41,7 @@ class LauncherActivity : Activity(), PluginUi {
     private var touchTalk = false      // the current touch is a hold to talk
     private var touchY = 0f            // where the current touch started, for swipe-up
     private var pluginHold: Alert? = null  // a hold that a plugin took (dictating a reply)
+    private var offlineHold = false        // a hold handled on the watch (no agent)
     private var relock = false         // left kiosk to open something; lock again on return
     private lateinit var panel: Panel
     private lateinit var root: android.widget.FrameLayout
@@ -213,12 +214,14 @@ class LauncherActivity : Activity(), PluginUi {
         talkFrom = SystemClock.uptimeMillis()
         val a = app.plugins.current
         if (a != null && !app.settings.micOff && a.plugin.onHoldStart(a)) { pluginHold = a; Buzz.tick(this); return }
+        if (!app.settings.micOff && app.offline.active && app.offline.startHold()) { offlineHold = true; Buzz.tick(this); return }
         startTalk()
     }
 
     private fun releaseHold(keep: Boolean) {
         val a = pluginHold
         if (a != null) { pluginHold = null; a.plugin.onHoldEnd(a, keep); return }
+        if (offlineHold) { offlineHold = false; app.offline.endHold(keep); return }
         if (app.settings.micOff) { app.director.cancelListening(); return }
         endTalk(send = keep)
     }

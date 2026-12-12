@@ -91,6 +91,8 @@ class Director {
     @Synchronized fun setDnd(on: Boolean) { dnd = on; recompute() }
     @Synchronized fun setMusic(on: Boolean, title: String? = null) { musicPlaying = on; musicTitle = title; recompute() }
     val music: Boolean @Synchronized get() = musicPlaying
+    /** A brief scene with a line of text (offline answers). */
+    @Synchronized fun show(state: KipState, text: String, ms: Long = 5000) { listening = false; thinking = null; flash(state, short(text), ms); touch(); recompute() }
     @Synchronized fun showLights(on: Boolean, name: String) { flash(States.home, "${name.ifBlank { "Lights" }} ${if (on) "on" else "off"}", 3500); touch(); recompute() }
     /** A plugin's alert (null clears it). Its colour lights the antenna. */
     @Synchronized fun setAlert(state: KipState?, text: String?, color: Int?) {

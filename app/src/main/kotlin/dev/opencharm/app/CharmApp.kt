@@ -28,6 +28,7 @@ class CharmApp : Application() {
     lateinit var updater: Updater; private set
     lateinit var plugins: PluginHost; private set
     lateinit var voice: OnWatchVoice; private set
+    lateinit var offline: OfflineBrain; private set
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     val provider: AgentProvider get() = muse
@@ -41,6 +42,7 @@ class CharmApp : Application() {
         director.setDnd(settings.quiet)
         director.setMicMuted(settings.micOff)
         voice = OnWatchVoice(this)
+        offline = OfflineBrain(this)
         plugins = PluginHost(this)
         timers = Timers(this)
         lights = Lights(this, store, settings)
