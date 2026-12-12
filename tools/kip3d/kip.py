@@ -1155,7 +1155,7 @@ def pose_charge(t):
     P['armL'] = (a, .25); P['armR'] = (a, .25)
     P['lean'] = 0.06*math.sin(ph*2)
     pulse = 0.5 + 0.5*math.sin(ph*2 - math.pi/2)
-    P['status'] = ('#34e07a', 0.35 + 0.65*pulse, (tt % 1.0))
+    P['status'] = ('#00e62e', 0.35 + 0.65*pulse, (tt % 1.0))
     return P
 
 def pose_offline(t):
