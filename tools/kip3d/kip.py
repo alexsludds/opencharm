@@ -1282,6 +1282,25 @@ def main():
         st = dict(off=('#5fd3c6', 0.0, 0), idle=('#5fd3c6', 0.6, 0), notify=('#ff4f9a', 1.0, 0.35))[a.status]
         kip.set_status(*(P['status'] or st))
         kip.render(a.out, a.res, a.spp)
+    elif a.mode == 'tips':
+        # Antenna ball position in each exported frame (every 2nd frame at 24 fps = 12 fps), no rendering.
+        # Writes x y r per line, as fractions of the frame (origin top-left), for tinting the status light.
+        from bpy_extras.object_utils import world_to_camera_view
+        kip.set_camera(a.view); r = kip.sc.render; r.resolution_x = r.resolution_y = a.res
+        n = int(a.dur*a.fps); ant = Antenna(); th = 0; sub = 4; dt = 1/(a.fps*sub)
+        fn = POSES[a.pose]; dg = bpy.context.evaluated_depsgraph_get(); lines = []
+        for i in range(120): th = ant.step(fn(a.t0 - 2 + i/60), 1/60)
+        for f in range(n):
+            t = a.t0 + f/a.fps
+            for j in range(sub): th = ant.step(fn(t + j*dt), dt)
+            if f % 2: continue
+            P = fn(t); kip.apply(P, th); dg.update()
+            m = kip.ball.matrix_world; c = m.translation
+            cam = kip.sc.camera
+            edge = c + cam.matrix_world.to_3x3().normalized() @ Vector((0.155*m.to_scale().x, 0, 0))
+            pc = world_to_camera_view(kip.sc, cam, c); pe = world_to_camera_view(kip.sc, cam, edge)
+            lines.append(f'{pc.x:.4f} {1-pc.y:.4f} {abs(pe.x-pc.x):.4f}')
+        with open(a.out, 'w') as fh: fh.write('\n'.join(lines) + '\n')
     else:
         kip.set_camera(a.view)
         os.makedirs(a.outdir, exist_ok=True)

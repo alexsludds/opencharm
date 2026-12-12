@@ -7,6 +7,7 @@ import android.os.SystemClock
 import android.view.View
 import dev.opencharm.kip.KipRenderer
 import dev.opencharm.kip.KipState
+import dev.opencharm.kip.States
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -51,7 +52,7 @@ class KipView(context: Context) : View(context) {
             // Same box the 2D Kip occupies: between the clock and the status line.
             val h = (size * 0.80).toFloat(); val cx = (size / 2).toFloat(); val cy = (size * 0.48).toFloat()
             dst.set(cx - h / 2, cy - h / 2, cx + h / 2, cy + h / 2)
-            kip3d.draw(canvas, dst, now(), if (id == "ambient") 0.42f else 1f)
+            kip3d.draw(canvas, dst, now(), if (id == "ambient") 0.42f else 1f, States.glowOverride)
         }
         canvas.restore()
         if (!running) return

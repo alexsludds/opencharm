@@ -2,6 +2,7 @@
 app/src/main/assets/kip3d/<clip>/NNN.webp at 12 fps, lossy WebP with alpha.
 
   python export_assets.py --frames out_watch --assets ../app/src/main/assets/kip3d
+  bash export_tips.sh ../../app/src/main/assets/kip3d   # then the antenna positions (it wipes clip folders)
 """
 import argparse, glob, os, shutil
 from PIL import Image

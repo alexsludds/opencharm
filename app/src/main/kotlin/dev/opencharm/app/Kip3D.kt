@@ -4,10 +4,13 @@ import android.content.res.AssetManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.os.Handler
 import android.os.HandlerThread
+import android.graphics.Shader
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -25,6 +28,10 @@ import java.util.concurrent.ConcurrentHashMap
  *    Kip's feet, the new clip takes over at the bottom and springs up over [SPRING] s
  *    (a crossfade between two poses shows ghost arms). One-shot clips hand over directly
  *    because they start and end in the next clip's pose.
+ *
+ * The antenna's colour is baked into the frames. A plugin alert's colour (Signal blue, WhatsApp
+ * green, ...) is painted over the antenna ball using assets/kip3d/<clip>/tips.txt, which holds
+ * the ball's position for every frame (tools/kip3d/export_tips.sh).
  */
 class Kip3D(private val assets: AssetManager) {
     companion object {
@@ -64,7 +71,11 @@ class Kip3D(private val assets: AssetManager) {
         )
     }
 
-    private class Clip(val name: String, val frames: List<String>, val loop: Boolean, val glasses: Boolean) {
+    private class Clip(
+        val name: String, val frames: List<String>, val loop: Boolean, val glasses: Boolean,
+        /** x, y, radius of the antenna ball per frame, as fractions of the frame; null if not exported. */
+        val tips: FloatArray?,
+    ) {
         val dur get() = frames.size / FPS
         fun index(t: Double): Int {
             val i = (t * FPS).toInt().coerceAtLeast(0)
@@ -91,9 +102,15 @@ class Kip3D(private val assets: AssetManager) {
     init {
         for ((name, spec) in CLIPS) {
             val files = assets.list("kip3d/$name")?.filter { it.endsWith(".webp") }?.sorted().orEmpty()
-            if (files.isNotEmpty()) clips[name] = Clip(name, files.map { "kip3d/$name/$it" }, spec.first, spec.second)
+            if (files.isNotEmpty()) clips[name] = Clip(name, files.map { "kip3d/$name/$it" }, spec.first, spec.second, loadTips(name, files.size))
         }
     }
+
+    private fun loadTips(name: String, n: Int): FloatArray? = try {
+        val v = assets.open("kip3d/$name/tips.txt").bufferedReader().use { it.readText() }
+            .split(Regex("\\s+")).filter { it.isNotEmpty() }.map { it.toFloat() }
+        if (v.size >= n * 3) v.toFloatArray() else null
+    } catch (_: Exception) { null }
 
     /** True when every clip this state needs is bundled. */
     fun covers(stateId: String): Boolean = resolve(stateId) != null
@@ -132,8 +149,11 @@ class Kip3D(private val assets: AssetManager) {
         cur = next; curStart = at
     }
 
-    /** Draws the current frame into [dst]. [alpha] dims it (the ambient face). */
-    fun draw(canvas: Canvas, dst: RectF, now: Double, alpha: Float = 1f) {
+    /**
+     * Draws the current frame into [dst]. [alpha] dims it (the ambient face). [glow], when set,
+     * recolours the antenna's status light (a plugin alert's colour).
+     */
+    fun draw(canvas: Canvas, dst: RectF, now: Double, alpha: Float = 1f, glow: Int? = null) {
         var c = cur ?: return
         // A one-shot clip hands over to the next one when it ends; they share the pose, so no cut.
         while (!c.loop && now - curStart >= c.dur && queue.isNotEmpty()) { advance(curStart + c.dur); c = cur!! }
@@ -158,12 +178,36 @@ class Kip3D(private val assets: AssetManager) {
             canvas.save()
             canvas.scale(sx, sy, dst.centerX(), dst.top + dst.height() * FEET)
             canvas.drawBitmap(it, null, dst, paint)
+            if (glow != null) drawGlow(canvas, dst, src, src.index(t), glow, alpha)
             canvas.restore()
         }
         if (frame != null) lastShown = frame
         prefetch(src, t)
         if (ducking) prefetch(c, 0.0)
         cache.keys.retainAll(wanted(src, t) + (if (ducking) wanted(c, 0.0) else emptySet()))
+    }
+
+    private val glowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    /** Paints [color] over the antenna ball: a lit core, a soft halo and a small glint. */
+    private fun drawGlow(canvas: Canvas, dst: RectF, c: Clip, i: Int, color: Int, alpha: Float) {
+        val tips = c.tips ?: return
+        val x = dst.left + tips[i * 3] * dst.width()
+        val y = dst.top + tips[i * 3 + 1] * dst.height()
+        val r = tips[i * 3 + 2] * dst.width()
+        if (r <= 0f) return
+        val a = (255 * alpha).toInt()
+        fun col(k: Float) = Color.argb((k * a).toInt(), Color.red(color), Color.green(color), Color.blue(color))
+        val hot = Color.argb(a, (Color.red(color) + 255) / 2, (Color.green(color) + 255) / 2, (Color.blue(color) + 255) / 2)
+        glowPaint.shader = RadialGradient(
+            x, y, r * 2.6f,
+            intArrayOf(hot, col(1f), col(0.95f), col(0.35f), col(0f)),
+            floatArrayOf(0f, 0.18f, 0.37f, 0.45f, 1f), Shader.TileMode.CLAMP,
+        )
+        canvas.drawCircle(x, y, r * 2.6f, glowPaint)
+        glowPaint.shader = null
+        glowPaint.color = Color.argb((0.8f * a).toInt(), 255, 255, 255)
+        canvas.drawCircle(x - r * 0.35f, y - r * 0.38f, r * 0.2f, glowPaint)
     }
 
     private fun frameAt(c: Clip, t: Double): Bitmap? {
