@@ -1,0 +1,78 @@
+name: emulator
+
+# The test rig: the launcher on an Android 8.1 emulator shaped like the watch
+# (466 x 466), driven through Kip, the panel, plugins and alerts. Screenshots
+# of every step are uploaded as the "screens" artifact.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  screens:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      # This repo uses SHA-256 object ids, which actions/checkout can't fetch yet.
+      - name: Check out
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${{ github.repository }}"
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          git -c http.extraheader="AUTHORIZATION: basic $auth" fetch -q --depth 1 origin "$GITHUB_REF"
+          git checkout -q --detach FETCH_HEAD
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Build the app and the tests
+        run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
+
+      - name: Run on the watch-shaped emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 27
+          target: default
+          arch: x86
+          disable-animations: true
+          # The LOKMAT's screen: 466 x 466.
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -skin 466x466
+          script: ./tools/emulator-run.sh
+
+      - name: Make a GIF of the run
+        if: always()
+        run: |
+          [ -f screens/run.mp4 ] || exit 0
+          sudo apt-get install -y -qq ffmpeg >/dev/null
+          ffmpeg -loglevel error -y -i screens/run.mp4 -vf "fps=8,scale=240:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96[p];[b][p]paletteuse" screens/run.gif
+          ls -la screens
+
+      - name: Screenshots in the log (for reviewers without artifact access)
+        if: always()
+        run: |
+          for f in screens/*.png screens/run.gif; do
+            [ -f "$f" ] || continue
+            echo "=== SCREEN $(basename "$f")"
+            base64 -w 76 "$f"
+            echo "=== END"
+          done
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens
+          path: |
+            screens/
+            instrument.log

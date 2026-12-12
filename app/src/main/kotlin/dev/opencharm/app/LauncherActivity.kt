@@ -41,6 +41,7 @@ class LauncherActivity : Activity(), PluginUi {
     private var touchTalk = false      // the current touch is a hold to talk
     private var touchY = 0f            // where the current touch started, for swipe-up
     private var pluginHold: Alert? = null  // a hold that a plugin took (dictating a reply)
+    private var offlineHold = false        // a hold handled on the watch (no agent)
     private var relock = false         // left kiosk to open something; lock again on return
     private lateinit var panel: Panel
     private lateinit var root: android.widget.FrameLayout
@@ -66,6 +67,17 @@ class LauncherActivity : Activity(), PluginUi {
         enterKiosk()
     }
 
+    /** As device owner, keep Tailscale connected so the NAS (Jellyfin, Audiobookshelf) is always reachable. */
+    private fun alwaysOnTailscale() {
+        val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+        if (!dpm.isDeviceOwnerApp(packageName)) return
+        val admin = ComponentName(this, AdminReceiver::class.java)
+        try {
+            packageManager.getPackageInfo(TAILSCALE, 0)
+            if (dpm.getAlwaysOnVpnPackage(admin) != TAILSCALE) dpm.setAlwaysOnVpnPackage(admin, TAILSCALE, false)
+        } catch (_: Exception) { /* not installed yet, or Tailscale not signed in */ }
+    }
+
     /** As device owner, pin the launcher so nothing else can take the screen. */
     private fun enterKiosk() {
         val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
@@ -79,6 +91,7 @@ class LauncherActivity : Activity(), PluginUi {
         immersive()
         applyBrightness()
         if (relock) { relock = false; enterKiosk() }
+        alwaysOnTailscale()
         app.plugins.ui = this
         kip.running = true
         faceJob = app.scope.launch {
@@ -165,7 +178,8 @@ class LauncherActivity : Activity(), PluginUi {
         }
         if (panel.isOpen && keyCode != KeyEvent.KEYCODE_VOLUME_UP && keyCode != KeyEvent.KEYCODE_VOLUME_DOWN) {
             // The panel's Talk button page takes the next key; otherwise the crown closes the panel.
-            if (event.repeatCount == 0) panel.capturingKey?.invoke(keyCode) ?: panel.close()
+            // Back steps out one page; any other button closes the panel.
+            if (event.repeatCount == 0) panel.capturingKey?.invoke(keyCode) ?: if (keyCode == KeyEvent.KEYCODE_BACK) panel.back() else panel.close()
             keyClaimed = true
             return true
         }
@@ -201,12 +215,14 @@ class LauncherActivity : Activity(), PluginUi {
         talkFrom = SystemClock.uptimeMillis()
         val a = app.plugins.current
         if (a != null && !app.settings.micOff && a.plugin.onHoldStart(a)) { pluginHold = a; Buzz.tick(this); return }
+        if (!app.settings.micOff && app.offline.active && app.offline.startHold()) { offlineHold = true; Buzz.tick(this); return }
         startTalk()
     }
 
     private fun releaseHold(keep: Boolean) {
         val a = pluginHold
         if (a != null) { pluginHold = null; a.plugin.onHoldEnd(a, keep); return }
+        if (offlineHold) { offlineHold = false; app.offline.endHold(keep); return }
         if (app.settings.micOff) { app.director.cancelListening(); return }
         endTalk(send = keep)
     }
@@ -356,6 +372,7 @@ class LauncherActivity : Activity(), PluginUi {
     }
 
     private companion object {
+        const val TAILSCALE = "com.tailscale.ipn"
         const val HOLD_MS = 300L      // a press held this long is a squeeze
         const val MIN_TALK_MS = 300L  // shorter than this can't hold a word
     }

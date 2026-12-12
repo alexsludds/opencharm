@@ -61,6 +61,8 @@ class Settings(context: Context) {
     var micOff: Boolean get() = p.getBoolean("micOff", false); set(v) = p.edit().putBoolean("micOff", v).apply()
     var alwaysOn: Boolean get() = p.getBoolean("alwaysOn", false); set(v) = p.edit().putBoolean("alwaysOn", v).apply()
     var holdScreenToTalk: Boolean get() = p.getBoolean("holdScreen", true); set(v) = p.edit().putBoolean("holdScreen", v).apply()
+    /** Never use the agent: answer only what the watch can do by itself. */
+    var offlineOnly: Boolean get() = p.getBoolean("offlineOnly", false); set(v) = p.edit().putBoolean("offlineOnly", v).apply()
     var autoUpdate: Boolean get() = p.getBoolean("autoUpdate", true); set(v) = p.edit().putBoolean("autoUpdate", v).apply()
     /** Screen brightness for the launcher window, 0..1. */
     var brightness: Float get() = p.getFloat("brightness", .6f); set(v) = p.edit().putFloat("brightness", v).apply()

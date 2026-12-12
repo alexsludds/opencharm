@@ -28,18 +28,21 @@ class CharmApp : Application() {
     lateinit var updater: Updater; private set
     lateinit var plugins: PluginHost; private set
     lateinit var voice: OnWatchVoice; private set
+    lateinit var offline: OfflineBrain; private set
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     val provider: AgentProvider get() = muse
 
     override fun onCreate() {
         super.onCreate()
+        SafeBoot.watch(this) // before anything that could crash
         store = SecureStore(this)
         settings = Settings(this)
         director = Director()
         director.setDnd(settings.quiet)
         director.setMicMuted(settings.micOff)
         voice = OnWatchVoice(this)
+        offline = OfflineBrain(this)
         plugins = PluginHost(this)
         timers = Timers(this)
         lights = Lights(this, store, settings)
@@ -67,6 +70,7 @@ class CharmApp : Application() {
 class CharmService : Service() {
     override fun onCreate() {
         super.onCreate()
+        SafeBoot.watch(this) // before anything that could crash
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("charm", "Charm", NotificationManager.IMPORTANCE_MIN))
         val n = Notification.Builder(this, "charm").setContentTitle("Kip is here").setSmallIcon(android.R.drawable.star_on).build()

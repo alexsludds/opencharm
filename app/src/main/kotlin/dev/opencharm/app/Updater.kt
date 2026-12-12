@@ -77,31 +77,48 @@ class Updater(private val app: CharmApp) {
         }
         val rel = Json.parseToJsonElement(body).jsonObject
         val tag = rel["tag_name"]?.jsonPrimitive?.content ?: return "No release yet"
-        val code = tag.removePrefix("build-").toIntOrNull() ?: return "Unrecognised tag $tag"
-        if (code <= installedCode) return "Up to date (build $installedCode)"
-        if (!force && !cheapNetwork()) return "Build $code is out; waiting for Wi-Fi or the charger"
+        val build = tag.removePrefix("build-").toIntOrNull() ?: return "Unrecognised tag $tag"
+        val code = codeOf(build)
+        if (code <= installedCode) return if (installedCode % 10 == 1) "Rolled back from build ${installedCode / 10}; waiting for a fix" else "Up to date (build $build)"
+        if (!force && !cheapNetwork()) return "Build $build is out; waiting for Wi-Fi or the charger"
         val assets = rel["assets"]?.jsonArray?.map { it.jsonObject } ?: emptyList()
-        val apkUrl = assets.urlOf { it.endsWith(".apk") } ?: return "Release $tag has no APK"
-        val sumUrl = assets.urlOf { it.endsWith(".sha256") } ?: return "Release $tag has no checksum"
+        val apkUrl = assets.urlOf { it == "opencharm.apk" } ?: return "Release $tag has no APK"
+        val sumUrl = assets.urlOf { it == "opencharm.apk.sha256" } ?: return "Release $tag has no checksum"
 
-        val expected = get(sumUrl).toString(Charsets.UTF_8).trim().split(Regex("\\s+")).first().lowercase()
-        withContext(Dispatchers.Main) { app.director.setUpdating(0.0, "Updating to build $code") }
+        withContext(Dispatchers.Main) { app.director.setUpdating(0.0, "Updating to build $build") }
         val apk = File(app.cacheDir, "update.apk")
         try {
-            download(apkUrl, apk) { p -> app.scope.launch { app.director.setUpdating(p, "Updating to build $code") } }
-            val actual = MessageDigest.getInstance("SHA-256").digest(apk.readBytes()).joinToString("") { "%02x".format(it) }
-            if (actual != expected) return "Build $code failed its checksum; skipped"
+            download(apkUrl, apk) { p -> app.scope.launch { app.director.setUpdating(p * .85, "Updating to build $build") } }
+            if (sha256(apk) != firstWord(get(sumUrl))) return "Build $build failed its checksum; skipped"
+            // The way back if this build crashes: the previous code, packaged above this build's versionCode.
+            val haveRollback = fetchRollback(assets, build)
             // Don't cut Kip off mid-conversation.
             while (withContext(Dispatchers.Main) { app.director.busy || app.director.alarmRinging || app.director.approvalPending }) {
                 kotlinx.coroutines.delay(10_000)
             }
-            withContext(Dispatchers.Main) { app.director.setUpdating(1.0, "Installing build $code") }
-            install(apk)
-            return "Installing build $code"
+            withContext(Dispatchers.Main) { app.director.setUpdating(1.0, "Installing build $build") }
+            if (haveRollback) SafeBoot.startProbation(app, code)
+            install(app, apk)
+            return "Installing build $build" + if (haveRollback) "" else " (no rollback available)"
         } finally {
             withContext(Dispatchers.Main) { app.director.setUpdating(null, null) }
         }
     }
+
+    /** Downloads and checks the release's rollback APK into [SafeBoot.rollbackFile]. */
+    private fun fetchRollback(assets: List<JsonObject>, build: Int): Boolean {
+        val url = assets.urlOf { it == "opencharm-rollback.apk" } ?: return false
+        val sum = assets.urlOf { it == "opencharm-rollback.apk.sha256" } ?: return false
+        val tmp = File(app.filesDir, "rollback.tmp")
+        return try {
+            download(url, tmp) { p -> app.scope.launch { app.director.setUpdating(.85 + p * .15, "Updating to build $build") } }
+            if (sha256(tmp) != firstWord(get(sum))) { tmp.delete(); false }
+            else tmp.renameTo(SafeBoot.rollbackFile(app))
+        } catch (e: Exception) { tmp.delete(); false }
+    }
+
+    private fun sha256(f: File) = MessageDigest.getInstance("SHA-256").digest(f.readBytes()).joinToString("") { "%02x".format(it) }
+    private fun firstWord(b: ByteArray) = b.toString(Charsets.UTF_8).trim().split(Regex("\\s+")).first().lowercase()
 
     private fun List<JsonObject>.urlOf(name: (String) -> Boolean) =
         firstOrNull { name(it["name"]?.jsonPrimitive?.content ?: "") }?.get("browser_download_url")?.jsonPrimitive?.content
@@ -135,8 +152,15 @@ class Updater(private val app: CharmApp) {
         }
     }
 
+    companion object {
+        const val REPO = "alexsludds/opencharm"
+        const val JOB_ID = 4242
+
+        /** Release build N installs as versionCode N*10 (build 1 predates that and is 1). */
+        fun codeOf(build: Int) = if (build <= 1) build else build * 10
+
     /** PackageInstaller session. Device owner: no prompt. Otherwise [InstallResult] shows Android's prompt. */
-    private fun install(apk: File) {
+    fun install(app: Context, apk: File) {
         val pi = app.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply { setAppPackageName(app.packageName) }
         val id = pi.createSession(params)
@@ -147,9 +171,6 @@ class Updater(private val app: CharmApp) {
         }
     }
 
-    companion object {
-        const val REPO = "alexsludds/opencharm"
-        const val JOB_ID = 4242
     }
 }
 
