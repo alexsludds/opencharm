@@ -53,7 +53,7 @@ approve__out4 out approve 50
 done__in in done
 done__out0 out done 0
 done__out1 out done 11
-done__out2 out done 23
+done__out2 out done 22
 done__out3 out done 34
 glasses_idle__in in glasses_idle
 glasses_idle__out0 out glasses_idle 0
@@ -80,7 +80,7 @@ typing__out0 out typing 0
 typing__out1 out typing 12
 typing__out2 out typing 24
 typing__out3 out typing 36
-typing__out4 out typing 48
+typing__out4 out typing 51
 typing__out5 out typing 60
 read__in in read
 read__out0 out read 0
@@ -102,7 +102,7 @@ cal__out4 out cal 49
 cal__out5 out cal 62
 cal__out6 out cal 74
 cal__out7 out cal 86
-cal__out8 out cal 99
+cal__out8 out cal 102
 cal__out9 out cal 111
 cal__out10 out cal 123
 cal__out11 out cal 136
@@ -140,9 +140,9 @@ offline__out6 out offline 72
 offline__out7 out offline 84
 error__in in error
 error__out0 out error 0
-error__out1 out error 12
+error__out1 out error 11
 error__out2 out error 23
-error__out3 out error 35
+error__out3 out error 34
 error__out4 out error 46
 rest__in in rest
 rest__out0 out rest 0

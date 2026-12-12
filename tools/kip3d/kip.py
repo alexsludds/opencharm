@@ -1168,7 +1168,8 @@ def pose_done(t):
         a = lerp(.3, 2.7, eo(seg(k, 0, .3))); P['armL'] = P['armR'] = (a, .1); P['lean'] = .12*math.sin(k*TAU)
     else:
         k = seg(p, .95, 1.4); P['sq'] = -.11*math.sin(math.pi*min(1, k*1.5))*(1-k)
-        a = lerp(2.7, .42, eo(k)); P['armL'] = P['armR'] = (a, .2); P['mouth'] = .3
+        a = lerp(2.7, .42, eo(k)); w = ease(seg(p, 1.4, 1.9))  # settle back into the crouch's start pose
+        P['armL'] = P['armR'] = (a, lerp(.2, .5, w)); P['mouth'] = lerp(.3, .55, w)
     P['status'] = ('#4ade80', 1.0, (p % 0.95)/0.95 if p > .3 else 0)
     return P
 
@@ -1394,10 +1395,13 @@ def blend(A, B, k):
 
 def hub_of(clip): return HUB_G if clip in GLASSES else HUB_N
 
+# exits moved a few frames off a blink or a page flip, where leaving would show a tiny tick
+EXIT_NUDGE = {('typing', 4): 3, ('cal', 8): 3}
+
 def exits(clip):
     """Exit times of a loop clip, in seconds; each one is an exact frame."""
     n = max(1, round(LOOPS[clip]/EXIT_EVERY))
-    return [round(i*LOOPS[clip]/n*24)/24 for i in range(n)]
+    return [(round(i*LOOPS[clip]/n*24) + EXIT_NUDGE.get((clip, i), 0))/24 for i in range(n)]
 
 def bridge_out(clip, t_exit):
     """Leaves CLIP at t_exit and settles into its hub over BRIDGE_FRAMES frames (A keeps moving meanwhile)."""
