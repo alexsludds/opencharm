@@ -1,7 +1,7 @@
 #!/bin/bash
 # Renders every Kip animation as transparent 320px watch loops on the Mac GPU. Resumable.
 cd "$(dirname "$0")"
-while read POSE DUR; do bash render_batch.sh $POSE $DUR || echo "FAILED $POSE"; done <<LIST
+while read POSE DUR; do bash render_batch.sh $POSE $DUR < /dev/null || echo "FAILED $POSE"; done <<LIST
 idle 7.0
 wake 1.5
 listen 4.0
