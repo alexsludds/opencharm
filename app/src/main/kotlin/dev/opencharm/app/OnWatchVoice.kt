@@ -27,12 +27,20 @@ class OnWatchVoice(private val context: Context) {
         if (t == null) {
             tts = TextToSpeech(context) { status ->
                 ttsReady = status == TextToSpeech.SUCCESS
-                if (ttsReady) { tts?.language = Locale.getDefault(); tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "msg") }
+                if (ttsReady) {
+                    tts?.language = Locale.getDefault()
+                    tts?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+                        override fun onStart(id: String?) = Telemetry.on("tts", true)
+                        override fun onDone(id: String?) = Telemetry.on("tts", false)
+                        @Deprecated("Deprecated in Java") override fun onError(id: String?) = Telemetry.on("tts", false)
+                    })
+                    tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "msg")
+                }
             }
         } else if (ttsReady) t.speak(text, TextToSpeech.QUEUE_FLUSH, null, "msg")
     }
 
-    fun stopSpeaking() { tts?.stop() }
+    fun stopSpeaking() { tts?.stop(); Telemetry.on("tts", false) }
 
     /** Starts dictation; call [stopDictation] when the button is let go. Exactly one of the callbacks fires. */
     fun dictate(onLevel: (Double) -> Unit, onText: (String) -> Unit, onFail: (String) -> Unit) {
@@ -43,11 +51,13 @@ class OnWatchVoice(private val context: Context) {
         var done = false
         r.setRecognitionListener(object : RecognitionListener {
             override fun onResults(results: Bundle) {
+                Telemetry.on("mic", false)
                 if (done) return; done = true
                 val text = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                 if (text.isNullOrBlank()) onFail("Didn't catch that") else onText(text)
             }
             override fun onError(error: Int) {
+                Telemetry.on("mic", false)
                 if (done) return; done = true
                 onFail(if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) "Didn't catch that" else "Dictation failed ($error)")
             }
@@ -55,10 +65,11 @@ class OnWatchVoice(private val context: Context) {
             override fun onReadyForSpeech(params: Bundle?) {}
             override fun onBeginningOfSpeech() {}
             override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() {}
+            override fun onEndOfSpeech() { Telemetry.on("mic", false) }
             override fun onPartialResults(partialResults: Bundle?) {}
             override fun onEvent(eventType: Int, params: Bundle?) {}
         })
+        Telemetry.on("mic", true)
         r.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
@@ -69,5 +80,5 @@ class OnWatchVoice(private val context: Context) {
     }
 
     fun stopDictation() { recognizer?.stopListening() }
-    fun cancelDictation() { recognizer?.cancel(); recognizer?.destroy(); recognizer = null }
+    fun cancelDictation() { Telemetry.on("mic", false); recognizer?.cancel(); recognizer?.destroy(); recognizer = null }
 }

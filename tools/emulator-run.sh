@@ -28,4 +28,7 @@ wait $REC 2>/dev/null || true
 sleep 2
 adb pull /sdcard/Android/data/dev.opencharm.app/files/screens/. "$OUT/" || true
 adb pull /sdcard/run.mp4 "$OUT/run.mp4" || true
+# The battery and performance log from this run, summarised (the emulator has no real battery).
+adb pull /sdcard/Android/data/dev.opencharm.app/files/telemetry/. "$OUT/telemetry/" >/dev/null 2>&1 || true
+python3 tools/telemetry_report.py "$OUT/telemetry" || true
 grep -q "OK (" instrument.log

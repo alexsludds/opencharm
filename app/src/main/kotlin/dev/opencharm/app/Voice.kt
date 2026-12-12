@@ -41,6 +41,7 @@ class VoiceRecorder(private val onLevel: (Double) -> Unit) {
         var speech = false
         var elapsed = 0L
         rec.startRecording()
+        Telemetry.on("mic", true)
         try {
             while (!cancelled && !finished && elapsed < maxMs) {
                 val n = rec.read(frame, 0, frame.size)
@@ -57,7 +58,7 @@ class VoiceRecorder(private val onLevel: (Double) -> Unit) {
                 if (loud) speech = true
             }
         } finally {
-            rec.stop(); rec.release(); onLevel(0.0)
+            rec.stop(); rec.release(); onLevel(0.0); Telemetry.on("mic", false)
         }
         if (!speech || cancelled) return null
         return wav(pcm.toByteArray(), rate)
