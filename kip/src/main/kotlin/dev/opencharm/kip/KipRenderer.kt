@@ -33,9 +33,10 @@ class KipRenderer {
     /**
      * Draws one frame onto a [size]-pixel square. [now] is seconds on any
      * monotonic clock. [status] replaces the state's own line; [sub] is the
-     * small line under it (the backend's name); [clock] is the time text.
+     * small line under it (the backend's name); [clock] is the time text. With [character]
+     * false only the face is drawn (ring, clock, status), for the pre-rendered 3D Kip.
      */
-    fun frame(surface: Surface, size: Double, now: Double, status: String?, sub: String, clock: String?, reduceMotion: Boolean = false) {
+    fun frame(surface: Surface, size: Double, now: Double, status: String?, sub: String, clock: String?, reduceMotion: Boolean = false, character: Boolean = true) {
         val C = Ctx(surface); val d = Painter(C)
         val dt = if (lastNow.isNaN()) 1 / 60.0 else cl(now - lastNow, 1 / 240.0, 1 / 20.0)
         lastNow = now
@@ -63,8 +64,10 @@ class KipRenderer {
         }
         if (!dim && clock != null) d.txt(clock, 100.0, 22.0, 9.0, Css.c("#cfcfcf"), 700)
         C.alpha = A
-        drawKip(d, P, t, st, dt, dim)
-        if (!dim) { C.alpha = k; st.fx(d, t, P) }
+        if (character) {
+            drawKip(d, P, t, st, dt, dim)
+            if (!dim) { C.alpha = k; st.fx(d, t, P) }
+        }
         C.alpha = 1.0
         if (!dim) {
             d.txt(status ?: st.status(t), 100.0, 177.0, 8.5, Css.c("#e9e9e9"), 700)
