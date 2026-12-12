@@ -566,9 +566,17 @@ class Kip:
         for poly in plug.data.polygons: poly.use_smooth = True
         boot = uvsphere('PlugBoot', (0, 0, 0.23), (0.06, 0.06, 0.08), grey, self.socket, seg=16, rings=8)
         self.cable = curve_obj('Cable', grey, 0.042)
-        spark = emit_material('Spark', '#7dffb0', 10.0)
+        spark = emit_material('Spark', '#1aff5c', 3.0)
         self.sparks = [uvsphere(f'Spark{i}', (0, 0, 0), (0.08, 0.08, 0.08), spark, None, seg=12, rings=6) for i in range(3)]
-        self.cable_parts = [self.cable, plug, boot] + self.sparks
+        # charger puck on the floor, so the cable ends inside the picture
+        bpy.ops.mesh.primitive_cylinder_add(radius=0.2, depth=0.1, vertices=32)
+        puck = bpy.context.active_object; puck.name = 'Charger'; puck.data.materials.append(dark)
+        puck.location = (1.72, -0.25, 0.05)
+        bv = puck.modifiers.new('bv', 'BEVEL'); bv.width = 0.03; bv.segments = 3
+        for poly in puck.data.polygons: poly.use_smooth = True
+        led = uvsphere('ChargerLED', (1.72, -0.45, 0.075), (0.03, 0.03, 0.02), emit_material('LED', '#1aff5c', 4.0), None, seg=12, rings=6)
+        self.charger = [puck, led]
+        self.cable_parts = [self.cable, plug, boot, puck, led] + self.sparks
 
     def set_prop_scales(self, S):
         """Bridges grow props in and shrink them out: S maps prop name -> 0..1."""
@@ -581,6 +589,7 @@ class Kip:
         self.bulb_root.location.z += 2.6*(1 - k('bulb'))
         self.socket.scale = (k('cable'),)*3
         self.cable.data.bevel_depth = 0.042*k('cable')
+        for o in self.charger: o.scale = (k('cable'),)*3
         for sp in self.sparks: sp.scale = sp.scale*k('cable')
 
     def set_cable(self, P):
@@ -591,7 +600,7 @@ class Kip:
         m = self.socket.matrix_world
         a = m @ Vector((0, 0, 0.27)); out = (m.to_3x3() @ Vector((0, 0, 1))).normalized()
         b = a + out*0.30 + Vector((0.10, 0, -0.08))
-        pts = [a, b, Vector((1.45, -0.55, 0.05)), Vector((2.10, -0.35, 0.045)), Vector((3.4, 0.0, 0.045))]
+        pts = [a, b, Vector((1.25, -0.50, 0.05)), Vector((1.56, -0.28, 0.06))]
         set_bezier(self.cable, pts)
         # sample the curve for the sparks, from the far end towards Kip
         from mathutils.geometry import interpolate_bezier
@@ -601,7 +610,7 @@ class Kip:
             poly += seg_[:-1] if i < len(bp)-2 else seg_
         cum = [0.0]
         for i in range(1, len(poly)): cum.append(cum[-1] + (poly[i]-poly[i-1]).length)
-        visible = 2.6  # only the stretch that is in frame
+        visible = cum[-1]
         for k, sp in enumerate(self.sparks):
             u = (ph*2 + k/3) % 1.0
             dist = visible*(1-u)
