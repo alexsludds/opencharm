@@ -645,15 +645,19 @@ class Kip:
         off = hexlin('#3a3330')
         c = hexlin(colour)
         em.inputs[0].default_value = tuple(off[i]*(1-level) + c[i]*level for i in range(3)) + (1,)
-        em.inputs[1].default_value = 0.1 + 3.2*level
+        em.inputs[1].default_value = 0.1 + 1.3*level
         self.ball_light.data.color = c[:3]; self.ball_light.data.energy = 14*level
         self.ball_light.hide_render = level < 0.02
         hm = self.m_halo.node_tree.nodes['Emission']
         hm.inputs[0].default_value = c
-        hm.inputs[1].default_value = 3*level*(1-halo) if halo > 0 else 0
+        hm.inputs[1].default_value = 1.6*level*(1-halo) if halo > 0 else 0
         self.halo.hide_render = halo <= 0 or level < 0.05
         sc = 0.65 + 1.0*halo
         self.halo.scale = (sc, sc, sc)
+        # tint the glass bead with the status colour so the light reads bold, not pastel
+        gb = self.m_glass.node_tree.nodes['Principled BSDF']
+        t = 0.9*level
+        gb.inputs['Base Color'].default_value = tuple(1*(1-t) + c[i]*t for i in range(3)) + (1,)
 
     def build_world(self):
         sc = self.sc
@@ -1137,8 +1141,8 @@ def pose_battlow(t):
     sigh = math.sin(math.pi*seg(tt, 1.6, 2.4))
     P['sq'] += 0.04*sigh; P['mouth'] = 0.12*sigh if sigh > 0.5 else 0
     P['armL'] = (0.12, 0.05); P['armR'] = (0.12, 0.05)
-    flash = 1.0 if (tt % 0.75) < 0.35 else 0.12
-    P['status'] = ('#ff3b30', flash, 0)
+    on = (tt % 0.75) < 0.35
+    P['status'] = ('#ff0a00', 1.0 if on else 0.1, ((tt % 0.75)/0.35) if on else 0)
     return P
 
 def pose_charge(t):
