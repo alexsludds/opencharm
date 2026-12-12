@@ -6,7 +6,7 @@ idle 7.0
 wake 1.5
 listen 4.0
 speak 4.8
-confused 2.2
+confused 3.0
 approve 2.6
 done 1.9
 glasses_on 1.9

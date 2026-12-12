@@ -523,6 +523,11 @@ class Kip:
         for sg in (-1, 1):
             c = curve_obj('Swirl', self.m_ink, 0.016, self.squash)
             self.swirls.append(c); c.hide_render = True
+        qcu = bpy.data.curves.new('QMark', 'FONT'); qcu.body = '?'; qcu.align_x = 'CENTER'; qcu.align_y = 'CENTER'
+        qcu.size = 1.25; qcu.extrude = 0.06; qcu.bevel_depth = 0.02; qcu.bevel_resolution = 3
+        self.qmark = bpy.data.objects.new('QMark', qcu); self.sc.collection.objects.link(self.qmark)
+        self.qmark.data.materials.append(emit_material('QYellow', '#ffb000', 1.6))
+        self.qmark.parent = self.root; self.qmark.hide_render = True
         self.prop_sets = dict(letter=[self.letter] + list(self.letter.children_recursive),
                               cal=[self.cal] + list(self.cal.children_recursive),
                               bulb=[self.bulb_root] + list(self.bulb_root.children_recursive))
@@ -548,6 +553,13 @@ class Kip:
             fl = C.get('flip', 0.0)
             self.cal_flip.rotation_euler = (-math.pi*0.92*fl, 0, 0)
             for o in [self.cal_flip] + list(self.cal_flip.children_recursive): o.hide_render = fl >= 0.999
+        Q = P.get('qmark')
+        self.qmark.hide_render = Q is None
+        if Q is not None:
+            sc_ = Q.get('scale', 1.0)
+            self.qmark.location = Q.get('loc', (1.15, -0.4, 2.15))
+            self.qmark.rotation_euler = (math.pi/2, 0, Q.get('rot', 0.0))
+            self.qmark.scale = (sc_, sc_, sc_)
         B = P.get('bulb')
         if B is not None:
             pull = B.get('pull', 0.0); lvl = B.get('on', 0.0)
@@ -772,7 +784,7 @@ class Kip:
 # ---------------------------------------------------------------- poses (port of the 2D rig's idle/wave)
 def base():
     return dict(y=0, sq=0, lean=0, blink=0, eye='n', eyeScale=1, mouth=0, smile=0.8, ant=0, lookX=0, lookY=0,
-                fwdL=0, fwdR=0, status=None, glasses=None, letter=None, cal=None, bulb=None,
+                fwdL=0, fwdR=0, status=None, glasses=None, letter=None, cal=None, bulb=None, qmark=None,
                 fL=(0, 0), fR=(0, 0), armL=(.42, .18), armR=(.42, .18))
 
 def blinkOf(t, per, off):
@@ -1009,13 +1021,25 @@ def pose_speak(t):
     return P
 
 def pose_confused(t):
-    """Head tilt and a shrug (the watch bobs a question mark above). 2.2 s loop."""
-    P = base(); per = 2.2; tt = t % per
-    sh = math.sin(seg(tt, 0, .5)*math.pi)
-    P['sq'] += .014*math.sin(tt/per*TAU); P['lean'] = -.17; P['lookX'] = .6; P['lookY'] = -.35
-    P['smile'] = -0.15; P['y'] = -2*sh
-    P['armL'] = P['armR'] = (1.25+.35*sh, -1.3); P['blink'] = blinkOf(tt, per, .6); P['ant'] = .3
-    P['status'] = ('#ffd24a', 0.6, 0)
+    """Big obvious confusion: deep head tilt, one hand scratching its head, the other in a shrug,
+    mismatched eyes, wobbly mouth, and a big 3D question mark popping up and bobbing. 3 s loop."""
+    P = base(); per = 3.0; tt = t % per; ph = tt/per*TAU
+    pop = eo(seg(tt, 0.0, 0.35))*(1 - ease(seg(tt, 2.7, 3.0)))
+    tilt = ease(seg(tt, 0.0, 0.3))*(1 - ease(seg(tt, 2.7, 3.0)))
+    P['lean'] = -0.32*tilt + 0.03*math.sin(ph*2)
+    P['sq'] = 0.012*math.sin(ph*2) + 0.05*math.sin(math.pi*seg(tt, 0.0, 0.3))
+    P['lookX'] = 0.7*tilt; P['lookY'] = -0.6*tilt
+    P['eyeScale'] = 1.0 + 0.22*tilt
+    P['smile'] = -0.35; P['mouth'] = 0.12 + 0.06*math.sin(ph*6) if tilt > 0.5 else 0
+    scratch = math.sin(tt*TAU*3)*tilt
+    P['armR'] = (0.62 + 0.06*scratch, -0.35, 1.78 + 0.04*scratch)
+    shrug = math.sin(math.pi*seg(tt, 0.9, 1.5)) + math.sin(math.pi*seg(tt, 1.9, 2.5))
+    P['armL'] = (1.35 + 0.35*shrug, -1.45); P['y'] = -2.5*shrug
+    P['blink'] = blinkOf(tt, per, 1.7); P['ant'] = 0.6*tilt + 0.15*math.sin(ph*3)
+    P['qmark'] = dict(scale=0.25 + 0.95*pop + 0.06*math.sin(ph*4),
+                      loc=(1.12, -0.45, 1.95 + 0.1*math.sin(ph*2)), rot=0.35*math.sin(ph*2))
+    if pop < 0.02: P['qmark'] = None
+    P['status'] = ('#ffd24a', 0.6 + 0.3*abs(math.sin(ph*3)), 0)
     return P
 
 def pose_approve(t):
