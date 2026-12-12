@@ -1,0 +1,362 @@
+package dev.opencharm.app
+
+import android.Manifest
+import android.app.Activity
+import android.app.admin.DevicePolicyManager
+import android.content.BroadcastReceiver
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.os.BatteryManager
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlin.concurrent.thread
+
+/**
+ * The home screen: Kip, full screen. Squeeze to talk: hold the crown (or
+ * hold the screen) and speak, let go to send. Nothing listens otherwise;
+ * there is no wake word. Tap the check or the X when Kip asks. Swipe up for
+ * the panel. While a plugin's alert is up (a Signal message, say), a tap
+ * and a hold go to that plugin.
+ */
+class LauncherActivity : Activity(), PluginUi {
+    private val app get() = application as CharmApp
+    private lateinit var kip: KipView
+    private val main = Handler(Looper.getMainLooper())
+    private var faceJob: Job? = null
+    @Volatile private var recorder: VoiceRecorder? = null
+    private var talkFrom = 0L          // when the current hold started recording
+    private var keyClaimed = false     // this button press already did something on the way down
+    private var touchTalk = false      // the current touch is a hold to talk
+    private var touchY = 0f            // where the current touch started, for swipe-up
+    private var pluginHold: Alert? = null  // a hold that a plugin took (dictating a reply)
+    private var relock = false         // left kiosk to open something; lock again on return
+    private lateinit var panel: Panel
+    private lateinit var root: android.widget.FrameLayout
+    private var overlay: View? = null
+    private var afterStorage: (() -> Unit)? = null
+    val isDeviceOwner: Boolean get() = (getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager).isDeviceOwnerApp(packageName)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD)
+        kip = KipView(this)
+        panel = Panel(this)
+        root = android.widget.FrameLayout(this).apply {
+            setBackgroundColor(android.graphics.Color.BLACK)
+            addView(kip); addView(panel)
+        }
+        setContentView(root)
+        kip.subtitle = app.provider.name
+        kip.setOnTouchListener { _, e -> onTouch(e) }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.ACCESS_COARSE_LOCATION), 1)
+        }
+        enterKiosk()
+    }
+
+    /** As device owner, pin the launcher so nothing else can take the screen. */
+    private fun enterKiosk() {
+        val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+        if (!dpm.isDeviceOwnerApp(packageName)) return
+        dpm.setLockTaskPackages(ComponentName(this, AdminReceiver::class.java), arrayOf(packageName))
+        try { startLockTask() } catch (_: Exception) {}
+    }
+
+    override fun onResume() {
+        super.onResume()
+        immersive()
+        applyBrightness()
+        if (relock) { relock = false; enterKiosk() }
+        app.plugins.ui = this
+        kip.running = true
+        faceJob = app.scope.launch {
+            app.director.face.collect { f -> kip.show(f.state); kip.status = f.status }
+        }
+        registerReceiver(battery, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        registerReceiver(screen, IntentFilter(Intent.ACTION_SCREEN_ON))
+        @Suppress("DEPRECATION") registerReceiver(net, IntentFilter(ConnectivityManager.CONNECTIVITY_ACTION))
+        main.post(ticker)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        faceJob?.cancel()
+        app.plugins.ui = null
+        closeOverlay() // never leave codes or a keypad up behind another app
+        kip.running = false
+        unregisterReceiver(battery); unregisterReceiver(screen); unregisterReceiver(net)
+        main.removeCallbacks(ticker)
+    }
+
+    private val ticker = object : Runnable {
+        override fun run() {
+            val t = app.timers.running
+            app.director.setTimer(t?.progress, t?.text ?: "")
+            app.director.tick()
+            val busy = app.settings.alwaysOn || app.director.busy || app.director.alarmRinging || app.director.approvalPending || panel.isOpen
+            if (panel.isOpen) panel.tickClock()
+            if (busy) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            main.postDelayed(this, 250)
+        }
+    }
+
+    private fun immersive() {
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+            View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+    }
+
+    private fun onTouch(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                touchTalk = false; touchY = e.y
+                if (!answering() && app.settings.holdScreenToTalk) main.postDelayed(touchHold, HOLD_MS)
+            }
+            MotionEvent.ACTION_MOVE -> {
+                // Swipe up from the lower half opens the panel.
+                if (!touchTalk && touchY > kip.height * .45f && touchY - e.y > kip.height * .12f) {
+                    main.removeCallbacks(touchHold); touchY = -1f; panel.open()
+                }
+            }
+            MotionEvent.ACTION_UP -> {
+                main.removeCallbacks(touchHold)
+                when {
+                    touchY < 0 -> {}
+                    touchTalk -> { touchTalk = false; releaseHold(keep = true) }
+                    answering() -> answer(e.x / kip.width)
+                    app.plugins.tap() -> {}
+                    else -> app.director.touch()
+                }
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                main.removeCallbacks(touchHold)
+                if (touchTalk) { touchTalk = false; releaseHold(keep = false) }
+            }
+        }
+        return true
+    }
+
+    private val touchHold = Runnable { touchTalk = true; startHold() }
+
+    /** The talk button. Which key the crown sends varies by watch, so it is set in settings; by default any key but volume. */
+    private fun isTalkKey(keyCode: Int): Boolean {
+        if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) return false
+        val k = app.settings.talkKey
+        return k == Settings.ANY_KEY || k == keyCode
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (overlay != null && keyCode != KeyEvent.KEYCODE_VOLUME_UP && keyCode != KeyEvent.KEYCODE_VOLUME_DOWN) {
+            if (event.repeatCount == 0) closeOverlay()
+            keyClaimed = true
+            return true
+        }
+        if (panel.isOpen && keyCode != KeyEvent.KEYCODE_VOLUME_UP && keyCode != KeyEvent.KEYCODE_VOLUME_DOWN) {
+            // The panel's Talk button page takes the next key; otherwise the crown closes the panel.
+            if (event.repeatCount == 0) panel.capturingKey?.invoke(keyCode) ?: panel.close()
+            keyClaimed = true
+            return true
+        }
+        if (!isTalkKey(keyCode)) return super.onKeyDown(keyCode, event)
+        if (event.repeatCount != 0) return true
+        keyClaimed = false
+        when {
+            answering() -> { keyClaimed = true; answer(null) }
+            // A plugin alert is up: a quick press is a tap (read it aloud), a hold replies.
+            app.director.alertShowing -> { quickPress = { app.plugins.tap() }; main.postDelayed(keyHold, HOLD_MS) }
+            // Something is playing: a quick press pauses or resumes, a hold talks.
+            musicMode() -> { quickPress = { app.media.toggle() }; main.postDelayed(keyHold, HOLD_MS) }
+            else -> startHold()
+        }
+        return true
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (!isTalkKey(keyCode)) return super.onKeyUp(keyCode, event)
+        if (keyClaimed) return true
+        quickPress?.let { q -> quickPress = null; main.removeCallbacks(keyHold); q(); return true }
+        val held = SystemClock.uptimeMillis() - talkFrom
+        releaseHold(keep = held >= MIN_TALK_MS)
+        return true
+    }
+
+    /** What a quick press does when a hold would do something else; null once the hold began. */
+    private var quickPress: (() -> Unit)? = null
+    private val keyHold = Runnable { quickPress = null; startHold() }
+
+    /** A squeeze: a plugin's alert gets it first (replying to a message), otherwise it talks to the agent. */
+    private fun startHold() {
+        talkFrom = SystemClock.uptimeMillis()
+        val a = app.plugins.current
+        if (a != null && !app.settings.micOff && a.plugin.onHoldStart(a)) { pluginHold = a; Buzz.tick(this); return }
+        startTalk()
+    }
+
+    private fun releaseHold(keep: Boolean) {
+        val a = pluginHold
+        if (a != null) { pluginHold = null; a.plugin.onHoldEnd(a, keep); return }
+        if (app.settings.micOff) { app.director.cancelListening(); return }
+        endTalk(send = keep)
+    }
+
+    /** Screen brightness for this window (the launcher is always in front). */
+    fun applyBrightness() {
+        val lp = window.attributes
+        lp.screenBrightness = app.settings.brightness.coerceIn(.02f, 1f)
+        window.attributes = lp
+    }
+
+    /** Open something outside the launcher (system settings, another app); kiosk comes back when Kip does. */
+    fun openOutside(intent: Intent?) {
+        if (intent == null) return
+        if (isDeviceOwner) { try { stopLockTask() } catch (_: Exception) {}; relock = true }
+        try { startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
+    }
+
+    private fun musicMode() = app.director.music && !app.director.busy
+
+    /** Kip is waiting for a tap: a ringing timer, or a yes/no question. */
+    private fun answering() = app.director.alarmRinging || app.director.approvalPending
+
+    /** Stop a ringing timer or answer Kip's question. [x] is 0..1 across the screen; null is the crown, which means yes. */
+    private fun answer(x: Float?) {
+        val d = app.director
+        d.touch()
+        if (d.alarmRinging) { app.stopRinging(); return }
+        val yes = x == null || x < .5f
+        d.approvalAnswered()
+        app.scope.launch { app.provider.answerApproval(yes) }
+    }
+
+    /** Start recording for as long as the button or finger is held. */
+    private fun startTalk() {
+        if (recorder != null) return
+        if (app.settings.micOff) { Buzz.tick(this); app.director.startListening(); return } // Kip covers its mouth
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1); return
+        }
+        Buzz.tick(this)
+        app.player.stop()
+        if (app.director.music) app.media.pause()
+        app.director.startListening()
+        talkFrom = SystemClock.uptimeMillis()
+        val r = VoiceRecorder { level -> app.director.onEvent(AgentEvent.Listening(level)) }
+        recorder = r
+        thread(name = "talk") {
+            val wav = try { r.record() } catch (e: Exception) { null }
+            main.post {
+                if (recorder === r) recorder = null
+                app.director.stopListening(wav != null)
+                if (wav != null) app.scope.launch { app.provider.sendVoice(wav) }
+            }
+        }
+    }
+
+    /** The button or finger was let go. A press too short to hold speech is dropped. */
+    private fun endTalk(send: Boolean) {
+        val r = recorder ?: return
+        if (send) r.finish() else r.cancel()
+    }
+
+    private val battery = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            val level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, 100).toDouble() / i.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
+            app.director.setBattery(level, i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0)
+        }
+    }
+
+    private val screen = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            // Waking the screen never starts listening: talking always takes a squeeze.
+            app.director.touch()
+        }
+    }
+
+    private val net = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            @Suppress("DEPRECATION") val online = cm.activeNetworkInfo?.isConnected == true
+            if (!online) app.director.onEvent(AgentEvent.Connection(Conn.OFFLINE, "No signal"))
+            else if (app.director.conn == Conn.OFFLINE) app.muse.restart()
+        }
+    }
+
+    override fun onBackPressed() { if (overlay != null) closeOverlay() else if (panel.isOpen) panel.back() }
+
+    // ---------------------------------------------------------------- PluginUi
+
+    private val twofa get() = app.plugins.byId("twofa") as TwoFactorPlugin
+
+    private fun showOverlay(v: View, secure: Boolean) {
+        closeOverlay()
+        if (secure) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        overlay = v
+        root.addView(v)
+    }
+
+    private fun closeOverlay() {
+        overlay?.let { root.removeView(it) }
+        overlay = null
+        window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+    }
+
+    override fun askPin(title: String, onOk: () -> Unit) {
+        lateinit var pad: PinPad
+        pad = PinPad(this, title, onPin = { pin ->
+            when (twofa.checkPin(pin)) {
+                PinResult.OK -> { closeOverlay(); onOk() }
+                PinResult.WRONG -> { pad.clear(); pad.message = "Wrong PIN"; Buzz.tick(this) }
+                PinResult.LOCKED -> { pad.clear(); pad.message = "Locked for 5 minutes" }
+            }
+        }, onCancel = { closeOverlay() })
+        showOverlay(pad, secure = true)
+    }
+
+    override fun setPin(onDone: () -> Unit) {
+        lateinit var pad: PinPad
+        var first: String? = null
+        pad = PinPad(this, "New PIN", onPin = { pin ->
+            if (first == null) { first = pin; pad.clear(); pad.message = "Again to confirm" }
+            else if (first == pin) { twofa.savePin(pin); twofa.checkPin(pin); closeOverlay(); onDone() }
+            else { first = null; pad.clear(); pad.message = "Didn't match. New PIN" }
+        }, onCancel = { closeOverlay() })
+        showOverlay(pad, secure = true)
+    }
+
+    override fun showCodes(items: List<CodeItem>) = showOverlay(CodesView(this, items) { closeOverlay() }, secure = true)
+
+    override fun openPending(pi: android.app.PendingIntent?) {
+        if (pi == null) return
+        if (isDeviceOwner) { try { stopLockTask() } catch (_: Exception) {}; relock = true }
+        try { pi.send() } catch (_: Exception) {}
+    }
+
+    /** Runs [then] once storage access is granted (for importing an export file). */
+    fun withStorage(then: () -> Unit) {
+        val perm = Manifest.permission.WRITE_EXTERNAL_STORAGE
+        if (checkSelfPermission(perm) == PackageManager.PERMISSION_GRANTED) then()
+        else { afterStorage = then; requestPermissions(arrayOf(perm, Manifest.permission.READ_EXTERNAL_STORAGE), 2) }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        if (requestCode == 2 && grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) afterStorage?.invoke()
+        afterStorage = null
+    }
+
+    private companion object {
+        const val HOLD_MS = 300L      // a press held this long is a squeeze
+        const val MIN_TALK_MS = 300L  // shorter than this can't hold a word
+    }
+}

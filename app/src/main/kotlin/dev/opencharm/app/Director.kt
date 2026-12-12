@@ -1,0 +1,167 @@
+package dev.opencharm.app
+
+import android.os.SystemClock
+import dev.opencharm.kip.KipState
+import dev.opencharm.kip.States
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+
+/** What the screen shows: Kip's state and the line under Kip. */
+data class Face(val state: KipState, val status: String?)
+
+/**
+ * Decides what Kip does from the agent's events and the device's state,
+ * by priority: alarm, approval, listening, speaking, tools, thinking,
+ * brief results, then device conditions, then idle or ambient.
+ */
+class Director {
+    private val _face = MutableStateFlow(Face(States.idle, null))
+    val face: StateFlow<Face> = _face
+
+    // Agent turn.
+    private var listening = false
+    private var thinking: String? = null
+    private var tool: Pair<ToolKind, String>? = null
+    private var toolProgress: Double? = null
+    private var speaking = false
+    private var reply: String? = null
+    private var approval: String? = null
+    private var flash: Pair<KipState, String?>? = null
+    private var flashUntil = 0L
+    // Device.
+    var conn = Conn.CONNECTING; private set
+    private var connDetail = ""
+    private var alarm: String? = null
+    private var timer: Pair<Double, String>? = null
+    private var battery = 1.0
+    private var charging = false
+    var micMuted = false; private set
+    private var dnd = false
+    private var lastActivity = SystemClock.uptimeMillis()
+    private var updating: Pair<Double?, String>? = null
+    private var alert: Pair<KipState, String>? = null
+    private var alertColor: Int? = null
+    private var musicPlaying = false
+    private var musicTitle: String? = null
+
+    @Synchronized fun onEvent(e: AgentEvent) {
+        when (e) {
+            is AgentEvent.Connection -> { conn = e.state; connDetail = e.detail }
+            is AgentEvent.Listening -> listening = true
+            is AgentEvent.Thinking -> { listening = false; thinking = e.text ?: "Thinking"; ToolClassifier.classify(e.text)?.let { tool = it to (e.text ?: "") } }
+            is AgentEvent.ToolStarted -> { listening = false; tool = e.kind to e.text }
+            is AgentEvent.ToolProgress -> { toolProgress = e.fraction; e.text?.let { t -> tool = tool?.copy(second = t) } }
+            AgentEvent.ToolFinished -> { tool = null; toolProgress = null }
+            is AgentEvent.Reply -> { listening = false; reply = e.text; thinking = null; tool = null }
+            is AgentEvent.Speaking -> speaking = e.active
+            is AgentEvent.NeedsApproval -> { approval = e.prompt; listening = false }
+            is AgentEvent.Notify -> flash(States.nudge, e.text, 6000)
+            is AgentEvent.Failed -> { clearTurn(); flash(States.error, e.reason, 4000) }
+            AgentEvent.TurnDone -> {
+                val text = reply
+                val hadApproval = approval != null
+                clearTurn(keepApproval = true)
+                if (!hadApproval) flash(if (text.isNullOrBlank()) States.done else States.speak, text?.let(::short) ?: "Done", 5000)
+            }
+        }
+        touch()
+        recompute()
+    }
+
+    private fun clearTurn(keepApproval: Boolean = false) {
+        listening = false; thinking = null; tool = null; toolProgress = null; speaking = false; reply = null
+        if (!keepApproval) approval = null
+    }
+
+    private fun flash(state: KipState, text: String?, ms: Long) { flash = state to text; flashUntil = SystemClock.uptimeMillis() + ms }
+
+    @Synchronized fun startListening() { listening = true; approval = null; flash = null; touch(); recompute() }
+    /** Stop showing the listening face without a "say again?" (mic off, or a plugin took over). */
+    @Synchronized fun cancelListening() { listening = false; recompute() }
+    @Synchronized fun stopListening(heard: Boolean) {
+        listening = false
+        if (heard) thinking = "Thinking" else flash(States.confused, "Say again?", 2500)
+        recompute()
+    }
+    @Synchronized fun approvalAnswered() { approval = null; thinking = "Okay"; recompute() }
+    @Synchronized fun setAlarm(label: String?) { alarm = label; touch(); recompute() }
+    @Synchronized fun setTimer(progress: Double?, label: String) { timer = progress?.let { it to label }; recompute() }
+    @Synchronized fun setBattery(level: Double, plugged: Boolean) { battery = level; charging = plugged; recompute() }
+    @Synchronized fun setMicMuted(m: Boolean) { micMuted = m; recompute() }
+    @Synchronized fun setDnd(on: Boolean) { dnd = on; recompute() }
+    @Synchronized fun setMusic(on: Boolean, title: String? = null) { musicPlaying = on; musicTitle = title; recompute() }
+    val music: Boolean @Synchronized get() = musicPlaying
+    @Synchronized fun showLights(on: Boolean, name: String) { flash(States.home, "${name.ifBlank { "Lights" }} ${if (on) "on" else "off"}", 3500); touch(); recompute() }
+    /** A plugin's alert (null clears it). Its colour lights the antenna. */
+    @Synchronized fun setAlert(state: KipState?, text: String?, color: Int?) {
+        alert = if (state != null && text != null) state to text else null
+        alertColor = color; touch(); recompute()
+    }
+    val alertShowing: Boolean @Synchronized get() = alert != null
+
+    /** A new launcher build is downloading or about to install; null when done. */
+    @Synchronized fun setUpdating(progress: Double?, text: String?) { updating = text?.let { progress to it }; recompute() }
+    @Synchronized fun touch() { lastActivity = SystemClock.uptimeMillis() }
+
+    /** Call a few times a second: expires brief states and dims to ambient. */
+    @Synchronized fun tick() = recompute()
+
+    val approvalPending: Boolean @Synchronized get() = approval != null
+    val alarmRinging: Boolean @Synchronized get() = alarm != null
+    val busy: Boolean @Synchronized get() = listening || thinking != null || tool != null || speaking
+
+    private fun recompute() {
+        val now = SystemClock.uptimeMillis()
+        if (flash != null && now > flashUntil) flash = null
+        States.batteryLevel = battery
+        States.timerProgress = timer?.first
+        States.taskProgress = if (tool == null && updating != null) updating!!.first else toolProgress
+        val f: Face = when {
+            alarm != null -> Face(States.alarm, alarm)
+            approval != null -> Face(States.approve, short(approval!!))
+            listening -> Face(if (micMuted) States.mute else States.listen, if (micMuted) "Mic off" else "Listening")
+            speaking -> Face(States.speak, reply?.let(::short))
+            tool != null -> Face(stateFor(tool!!.first), short(tool!!.second))
+            thinking != null -> Face(States.think, short(thinking!!))
+            reply != null -> Face(States.speak, short(reply!!))
+            alert != null -> Face(alert!!.first, short(alert!!.second, 34))
+            flash != null -> Face(flash!!.first, flash!!.second)
+            updating != null -> Face(States.task, updating!!.second)
+            conn == Conn.AUTH_NEEDED || conn == Conn.UNPAIRED -> Face(States.auth, if (conn == Conn.UNPAIRED) "Pair me in the Muse app" else "Sign in needed")
+            conn == Conn.OFFLINE -> Face(States.offline, connDetail.ifBlank { "No signal" })
+            timer != null -> Face(States.timer, timer!!.second)
+            charging -> Face(States.charge, "Charging ${(battery * 100).toInt()}%")
+            battery < .15 -> Face(States.battlow, "${(battery * 100).toInt()}% battery")
+            musicPlaying -> Face(States.music, musicTitle?.let { short(it) } ?: "Now playing")
+            dnd -> Face(States.sleep, "Do not disturb")
+            now - lastActivity > AMBIENT_AFTER_MS -> Face(States.ambient, null)
+            else -> Face(States.idle, if (conn == Conn.CONNECTING) "Connecting…" else "Hi")
+        }
+        States.glowOverride = if (alert != null && f.state == alert!!.first) alertColor else null
+        if (f != _face.value) _face.value = f
+    }
+
+    private fun stateFor(k: ToolKind): KipState = when (k) {
+        ToolKind.EMAIL_WRITE, ToolKind.MESSAGE -> States.email
+        ToolKind.EMAIL_READ -> States.read
+        ToolKind.CALENDAR -> States.cal
+        ToolKind.SEARCH -> States.search
+        ToolKind.CALL -> States.call
+        ToolKind.MAPS -> States.nav
+        ToolKind.WEATHER -> States.weather
+        ToolKind.MUSIC -> States.music
+        ToolKind.NOTE -> States.note
+        ToolKind.HOME -> States.home
+        ToolKind.TIMER -> States.timer
+        ToolKind.OTHER -> States.task
+    }
+
+    companion object {
+        const val AMBIENT_AFTER_MS = 10_000L
+        /** The status line fits about 28 characters on the round face. */
+        fun short(s: String, max: Int = 28): String {
+            val one = s.replace(Regex("\\s+"), " ").trim()
+            return if (one.length <= max) one else one.take(max - 1).trimEnd() + "…"
+        }
+    }
+}

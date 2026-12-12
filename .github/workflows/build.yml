@@ -1,0 +1,52 @@
+name: build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      # This repo uses SHA-256 object ids, which actions/checkout can't fetch yet.
+      - name: Check out
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q --object-format=sha256 .
+          git remote add origin "https://github.com/${{ github.repository }}"
+          auth=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          git -c http.extraheader="AUTHORIZATION: basic $auth" fetch -q --depth 1 origin "$GITHUB_REF"
+          git checkout -q --detach FETCH_HEAD
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Check out Meta's Muse gadget SDK for the interop tests
+        uses: actions/checkout@v4
+        with:
+          repository: facebookincubator/muse-gadget-sdk
+          path: muse-gadget-sdk
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Python deps for the fake Muse VM
+        run: pip install cryptography websockets
+
+      - name: Protocol, Kip and Kasa tests
+        run: ./gradlew :muse-core:test :kip:test :kasa:test :otp:test -DmuseSdk=$GITHUB_WORKSPACE/muse-gadget-sdk -Dpython=python
+
+      - name: Build the APK
+        run: ./gradlew :app:assembleRelease
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: opencharm-apk
+          path: app/build/outputs/apk/release/*.apk
