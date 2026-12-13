@@ -162,6 +162,7 @@ class LauncherActivity : Activity(), PluginUi {
                     touchY < 0 -> {}
                     touchTalk -> { touchTalk = false; releaseHold(keep = true) }
                     answering() -> answer(e.x / kip.width)
+                    app.director.dismissApproveElsewhere() -> {}
                     app.plugins.tap() -> {}
                     else -> app.director.touch()
                 }

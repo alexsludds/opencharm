@@ -2,6 +2,7 @@ package dev.opencharm.app
 
 import android.content.Context
 import android.util.Log
+import dev.opencharm.muse.ApprovalWatch
 import dev.opencharm.muse.Credentials
 import dev.opencharm.muse.DeviceDescription
 import dev.opencharm.muse.HttpReply
@@ -165,8 +166,22 @@ class MuseProvider(
                 withTimeoutOrNull(wait) { chatStarted.receive() }
             }
         }
+        // The main chat, only for approvals: those of tasks started on the phone show up here.
+        val mainChat = scope.launch {
+            while (isActive) {
+                var wait = 5_000L
+                try { session.subscribeChat(null).collect { watchApprovals("main", it) } }
+                catch (e: Exception) {
+                    if (e is CancellationException && e !is TimeoutCancellationException) throw e
+                    val status = (e as? LinkSession.ChatRefused)?.status
+                    Log.w(TAG, "main chat stream ended: ${status ?: e.javaClass.simpleName}")
+                    if (status != null) wait = 600_000L
+                }
+                delay(wait)
+            }
+        }
         val outcome = runner.await()
-        sub.cancel(); link = null
+        sub.cancel(); mainChat.cancel(); link = null
         return outcome
     }
 
@@ -190,6 +205,7 @@ class MuseProvider(
 
     private fun forgetPairing() {
         store.clear(K_ACCESS, K_REFRESH, K_API_V2, K_NOISE, K_VM, K_NODE, K_CHAT)
+        approvals.clear()?.let { emit(AgentEvent.ApprovalElsewhere(false)) }
         emit(AgentEvent.Connection(Conn.UNPAIRED))
     }
 
@@ -208,7 +224,21 @@ class MuseProvider(
         restart()
     }
 
+    private val approvals = ApprovalWatch()
+    private var approvalShape = ""
+
+    /** Approvals can come from any chat, so both subscriptions pass through here. */
+    private fun watchApprovals(stream: String, ev: JsonObject) {
+        approvals.onEvent(stream, ev)?.let { emit(AgentEvent.ApprovalElsewhere(it == ApprovalWatch.Change.STARTED)) }
+        val name = (ev["event"] as? JsonPrimitive)?.contentOrNull ?: return
+        if (!name.startsWith("approval")) return
+        // Undocumented: log which fields it has, never what they say, to learn whether a gadget could answer.
+        val shape = "$name " + ApprovalWatch.shape(ev["payload"] ?: return).take(1500)
+        if (shape != approvalShape) { approvalShape = shape; Log.i(TAG, shape); Telemetry.event("approvals", shape) }
+    }
+
     private fun onChatEvent(ev: JsonObject) {
+        watchApprovals("side", ev)
         val name = (ev["event"] as? JsonPrimitive)?.contentOrNull ?: return
         val p = ev["payload"] as? JsonObject ?: JsonObject(emptyMap())
         fun s(k: String) = (p[k] as? JsonPrimitive)?.contentOrNull
@@ -216,6 +246,7 @@ class MuseProvider(
             "agent.status" -> {
                 val code = s("activity_code"); val text = s("activity_text")
                 if (code in setOf("idle", "online")) return
+                if (code == ApprovalWatch.NEEDS_APPROVAL) { quietTurnEnd(1000); return }
                 val kind = ToolClassifier.classify(text)
                 if (kind != null) emit(AgentEvent.ToolStarted(kind, text ?: "")) else emit(AgentEvent.Thinking(text ?: code?.replaceFirstChar { it.uppercase() }))
                 quietTurnEnd(30_000)

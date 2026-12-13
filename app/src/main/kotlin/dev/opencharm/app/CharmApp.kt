@@ -56,7 +56,9 @@ class CharmApp : Application() {
         scope.launch {
             provider.events.collect {
                 if (it is AgentEvent.Connection) Telemetry.conn = it.state.name
+                val asks = (it is AgentEvent.NeedsApproval && !director.approvalPending) || (it is AgentEvent.ApprovalElsewhere && it.waiting)
                 director.onEvent(it)
+                if (asks) Buzz.attention(this@CharmApp, quiet = settings.quiet)
             }
         }
         scope.launch { director.face.collect { Telemetry.kipState = it.state.id } }
