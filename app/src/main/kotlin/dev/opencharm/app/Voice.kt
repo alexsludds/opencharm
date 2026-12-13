@@ -29,7 +29,6 @@ class VoiceRecorder(private val onLevel: (Double) -> Unit) {
 
     /** Blocks until [finish], [cancel] or [maxMs]. Returns WAV bytes, or null if nothing was said. */
     fun record(maxMs: Long = 60_000): ByteArray? {
-        cancelled = false
         val rate = 16_000
         val min = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val rec = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, rate))
