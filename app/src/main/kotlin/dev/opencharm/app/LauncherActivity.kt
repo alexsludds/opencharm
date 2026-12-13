@@ -353,7 +353,7 @@ class LauncherActivity : Activity(), PluginUi {
         }
         Buzz.tick(this)
         app.player.stop()
-        if (app.director.music) app.media.pause()
+        pauseForTalk()
         app.director.startListening()
         talkFrom = SystemClock.uptimeMillis()
         val r = VoiceRecorder { level -> app.director.onEvent(AgentEvent.Listening(level)) }
@@ -365,6 +365,34 @@ class LauncherActivity : Activity(), PluginUi {
                 app.director.stopListening(wav != null)
                 if (wav != null) app.scope.launch { app.provider.sendVoice(wav) }
             }
+        }
+    }
+
+    /** What was playing when you started talking: it comes back once Kip has finished with you. */
+    private var resumeKip = false
+    private var resumeOther = false
+    private var idleChecks = 0
+
+    private fun pauseForTalk() {
+        val kip = app.sources.player
+        if (kip.isPlaying) { kip.pause(); resumeKip = true }
+        else if (app.director.music) { app.media.pause(); resumeOther = true }
+        idleChecks = 0
+        main.removeCallbacks(resumeAfterTalk); main.postDelayed(resumeAfterTalk, RESUME_CHECK_MS)
+    }
+
+    /** Waits until Kip has stopped listening, thinking and speaking for a moment, then plays again. */
+    private val resumeAfterTalk = object : Runnable {
+        override fun run() {
+            if (!resumeKip && !resumeOther) return
+            val idle = recorder == null && pluginHold == null && !offlineHold && !app.director.busy
+            idleChecks = if (idle) idleChecks + 1 else 0
+            if (idleChecks < 3) { main.postDelayed(this, RESUME_CHECK_MS); return } // idle for ~2 s, past the gap before Kip starts thinking
+            // Something else started playing meanwhile (you asked Kip for music): leave it.
+            if (!app.sources.player.isPlaying && !app.director.music) {
+                if (resumeKip) app.sources.player.play() else app.media.play()
+            }
+            resumeKip = false; resumeOther = false
         }
     }
 
@@ -479,6 +507,7 @@ class LauncherActivity : Activity(), PluginUi {
     }
 
     companion object {
+        private const val RESUME_CHECK_MS = 700L
         @Volatile private var live: java.lang.ref.WeakReference<LauncherActivity>? = null
         /** For setup (SetupProvider): opens a screen outside kiosk mode, such as Google sign-in. */
         fun openFromSetup(intent: Intent): Boolean {
