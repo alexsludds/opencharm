@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
-# Adds "Kip Hub" to ~/Applications, so the hub opens from Launchpad, Spotlight or the Dock:
+# Adds "Kip Hub" to /Applications (or ~/Applications if that can't be written), so the hub opens from Launchpad, Spotlight or the Dock:
 #
 #   curl -fsSL https://raw.githubusercontent.com/alexsludds/opencharm/main/tools/install_hub.sh | bash
 #
 # Each launch fetches the newest hub (falling back to the last copy) and opens it in your browser.
 set -euo pipefail
 RAW="https://raw.githubusercontent.com/alexsludds/opencharm/main"
-APP="$HOME/Applications/Kip Hub.app"
+DIR=/Applications; [ -w "$DIR" ] || DIR="$HOME/Applications"
+APP="$DIR/Kip Hub.app"
+# An older install in ~/Applications would show up twice in Launchpad.
+[ "$DIR" = /Applications ] && rm -rf "$HOME/Applications/Kip Hub.app"
 HOME_DIR="$HOME/.opencharm"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$HOME_DIR"
 chmod 700 "$HOME_DIR"
@@ -36,5 +39,5 @@ chmod +x "$APP/Contents/MacOS/kip-hub"
 if curl -fsSL -o "$HOME_DIR/kip.png" "$RAW/app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png" 2>/dev/null; then
   sips -s format icns "$HOME_DIR/kip.png" --out "$APP/Contents/Resources/kip.icns" >/dev/null 2>&1 || true
 fi
-echo "Kip Hub is in ~/Applications. Open it from Launchpad or Spotlight; drag it to the Dock to keep it there."
+echo "Kip Hub is in $DIR. Open it from Launchpad or Spotlight; drag it to the Dock to keep it there."
 open -R "$APP" 2>/dev/null || true
