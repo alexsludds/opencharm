@@ -42,7 +42,7 @@ class KipRenderer {
      * false only the face is drawn (ring, clock, status), for the pre-rendered 3D Kip.
      */
     fun frame(surface: Surface, size: Double, now: Double, status: String?, sub: String, clock: String?, reduceMotion: Boolean = false, character: Boolean = true,
-              battery: Double? = null, charging: Boolean = false) {
+              battery: Double? = null, charging: Boolean = false, captions: Boolean = true) {
         val C = Ctx(surface); val d = Painter(C)
         val dt = if (lastNow.isNaN()) 1 / 60.0 else cl(now - lastNow, 1 / 240.0, 1 / 20.0)
         lastNow = now
@@ -75,10 +75,30 @@ class KipRenderer {
             if (!dim) { C.alpha = k; st.fx(d, t, P) }
         }
         C.alpha = 1.0
-        if (!dim) {
-            d.txt(status ?: st.status(t), 100.0, 177.0, 8.5, Css.c("#e9e9e9"), 700)
-            if (sub.isNotEmpty()) d.txt(sub, 100.0, 187.0, 6.5, Css.c("#7d8188"), 600)
+        if (!dim && captions) drawCaptions(C, d, status ?: st.status(t), sub, backed = false)
+    }
+
+    /**
+     * The status line on its own, for a frame whose Kip is drawn after [frame] (the 3D Kip), so props such as
+     * the laptop can't cover it. Call with the canvas in the same place as [frame]'s; it scales itself.
+     */
+    fun captions(surface: Surface, size: Double, status: String?, sub: String) {
+        if (cur.id == "ambient") return
+        val C = Ctx(surface); val d = Painter(C)
+        surface.resetScale(size / 200)
+        C.alpha = 1.0
+        drawCaptions(C, d, status ?: cur.status(lastNow - t0), sub, backed = true)
+    }
+
+    private fun drawCaptions(C: Ctx, d: Painter, status: String, sub: String, backed: Boolean) {
+        if (backed) {
+            // A dark band, so the words read over whatever Kip is holding.
+            C.alpha = .72
+            C.beginPath(); C.roundRect(22.0, 170.0, 156.0, if (sub.isNotEmpty()) 22.0 else 13.0, 6.5); C.fill(Css.c("#000"))
+            C.alpha = 1.0
         }
+        d.txt(status, 100.0, 177.0, 8.5, Css.c("#e9e9e9"), 700)
+        if (sub.isNotEmpty()) d.txt(sub, 100.0, 187.0, 6.5, Css.c("#7d8188"), 600)
     }
 
     /** The time, a smaller AM or PM to its right, then a battery with the percentage inside, centred as one line. */

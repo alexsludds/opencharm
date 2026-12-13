@@ -151,6 +151,7 @@ class Panel(private val activity: LauncherActivity) : FrameLayout(activity) {
                 if (app.plugins.isOn("listening")) addView(row("Listening", "Music, podcasts, audiobooks") { go(::listening) })
                 addView(row("Pairing and accounts", "Muse, TP-Link, Tailscale") { go(::setup) })
                 addView(row("About", "opencharm ${BuildInfo.VERSION}") { go(::about) })
+                addView(row("Shut down", "Turn the watch off", dot = RED) { go(::shutDown) })
             }
         }
     }
@@ -267,6 +268,14 @@ class Panel(private val activity: LauncherActivity) : FrameLayout(activity) {
         addView(row("Tailscale", "Open the Tailscale app") { close(); activity.openOutside(context.packageManager.getLaunchIntentForPackage("com.tailscale.ipn")) })
         addView(row("Bluetooth", "Earbuds and headphones") { close(); activity.openOutside(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)) })
         addView(row("Wi-Fi", "Networks") { close(); activity.openOutside(Intent(android.provider.Settings.ACTION_WIFI_SETTINGS)) })
+    }
+
+    private fun shutDown() = page("Shut down?") {
+        addView(row("Yes", "Turn the watch off", dot = RED) {
+            close()
+            if (!activity.shutDown()) toast("Hold the side button to turn the watch off")
+        })
+        addView(row("No", "Keep it on", dot = GREEN) { back() })
     }
 
     private fun about() = page("About") {
