@@ -13,7 +13,7 @@ import android.graphics.drawable.Drawable
  * play or skip symbols. Each is drawn in a unit box scaled to the drawable's bounds.
  */
 class Glyph(private val kind: Kind, color: Int, private val seconds: Int = 30) : Drawable() {
-    enum class Kind { PLAY, PAUSE, PREV, NEXT, BACK, FORWARD, LEFT, QUEUE, CHECK, DOWN, RESTART, DISC, PERSON, SPARK, SHUFFLE, SEARCH, MIC, GEAR, CHAPTERS }
+    enum class Kind { PLAY, PAUSE, PREV, NEXT, BACK, FORWARD, LEFT, QUEUE, CHECK, DOWN, RESTART, TRASH, CIRCLE, DISC, PERSON, SPARK, SHUFFLE, SEARCH, MIC, GEAR, CHAPTERS }
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; style = Paint.Style.FILL }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
@@ -42,6 +42,8 @@ class Glyph(private val kind: Kind, color: Int, private val seconds: Int = 30) :
             Kind.NEXT -> { c.drawPath(path { moveTo(.22f, .24f); lineTo(.64f, .5f); lineTo(.22f, .76f); close() }, rounded(fill)); c.drawRoundRect(rect(.68f, .24f, .78f, .76f), r, r, fill) }
             Kind.BACK, Kind.FORWARD -> skip(c, kind == Kind.FORWARD)
             Kind.RESTART -> skip(c, false, label = false)
+            Kind.TRASH -> { line(c, .2f, .26f, .8f, .26f); line(c, .42f, .16f, .58f, .16f); c.drawPath(path { moveTo(.28f, .34f); lineTo(.34f, .84f); lineTo(.66f, .84f); lineTo(.72f, .34f) }, line) }
+            Kind.CIRCLE -> c.drawCircle(x(.5f), y(.5f), .3f * k, line)
             Kind.DISC -> { c.drawCircle(x(.5f), y(.5f), .34f * k, line); c.drawCircle(x(.5f), y(.5f), .08f * k, fill) }
             Kind.PERSON -> { c.drawCircle(x(.5f), y(.34f), .15f * k, fill); c.drawPath(path { moveTo(.2f, .84f); cubicTo(.22f, .52f, .78f, .52f, .8f, .84f); close() }, rounded(fill)) }
             Kind.SPARK -> c.drawPath(path { moveTo(.5f, .12f); quadTo(.54f, .46f, .88f, .5f); quadTo(.54f, .54f, .5f, .88f); quadTo(.46f, .54f, .12f, .5f); quadTo(.46f, .46f, .5f, .12f); close() }, fill)

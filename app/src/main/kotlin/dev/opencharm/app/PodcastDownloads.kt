@@ -44,7 +44,17 @@ class PodcastDownloads(private val context: Context) {
 
     fun downloaded(): List<String> = dir.listFiles().orEmpty().filter { it.name.endsWith(".mp3") }.map { it.name.removeSuffix(".mp3") }
 
-    fun delete(episode: String) { File(dir, "$episode.mp3").delete() }
+    fun delete(episode: String) { File(dir, "$episode.mp3").delete(); setManual(episode, false) }
+
+    /** Episodes you downloaded by hand: kept until played or removed, whatever the auto-download settings. */
+    fun manual(): Set<String> = prefs.getStringSet("manual", emptySet())!!.toSet()
+    private fun setManual(id: String, on: Boolean) { prefs.edit().putStringSet("manual", if (on) manual() + id else manual() - id).apply() }
+
+    /** Downloads one episode now. Blocks; run it off the main thread. */
+    fun download(e: PocketCasts.Episode): Boolean {
+        setManual(e.uuid, true)
+        return file(e.uuid) != null || fetch(e)
+    }
 
     fun usedMb(): Long = dir.listFiles().orEmpty().sumOf { it.length() } / 1_000_000
 
@@ -75,7 +85,8 @@ class PodcastDownloads(private val context: Context) {
             }
             // Played, or pushed out by newer ones: free the space.
             var dropped = 0
-            for (id in downloaded()) if (id !in wanted && id != keepPlaying) { delete(id); dropped++ }
+            val mine = manual()
+            for (id in downloaded()) if (id !in wanted && id !in mine && id != keepPlaying) { delete(id); dropped++ }
             return listOfNotNull(
                 if (got > 0) "Downloaded $got" else null,
                 if (failed > 0) "$failed didn't download" else null,
