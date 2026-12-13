@@ -66,8 +66,53 @@ addons() {
   # Pocket Casts publishes its phone app on GitHub too, so it needs no Google account.
   case ",$ADDONS," in *,pocketcasts,*) get_apk au.com.shiftyjelly.pocketcasts "Pocket Casts" "$(gh_apk Automattic/pocket-casts-android '/app-[0-9.]+\.apk$')" ;; esac
   case ",$ADDONS," in *,jellify,*) [ -z "$JF_URL" ] || jellify_login ;; esac
-  JF_PASS=""
+  case ",$ADDONS," in *,audiobookshelf,*) [ -z "$ABS_URL" ] || abs_login ;; esac
+  case ",$ADDONS," in *,pocketcasts,*) [ -z "$PC_EMAIL" ] || pc_login ;; esac
+  JF_PASS=""; ABS_PASS=""; PC_PASS=""
   echo "  Swipe left or right on Kip for your players. Sign in to any that still ask."
+}
+
+# Shared by the sign-ins below. They tap where each app's fields are on the LOKMAT's 466 px screen at its own
+# density, because these apps' screens can't be read through uiautomator (a WebView, and Jetpack Compose).
+tap_type() { sh_ input tap "$1" "$2" >/dev/null; sleep 1; type_secret "$3"; sh_ input keyevent 111 >/dev/null; sleep 1; } # 111: hide the keyboard
+# Types without the text showing in this Mac's process list: it goes through adb's stdin, base64-encoded.
+type_secret() { printf 'input text "$(echo %s | base64 -d | sed "s/ /%%s/g")"\n' "$(b64 "$1")" | command adb shell >/dev/null 2>&1; }
+focus_of() { sh_ dumpsys window | sed -n 's/.*mCurrentFocus=Window{[^ ]* [^ ]* \([^}]*\)}.*/\1/p' | head -1; }
+# Red, green, blue at x y of the screen, from a raw screencap (12-byte header, then RGBA rows).
+pixel() { command adb exec-out screencap 2>/dev/null | dd bs=1 skip=$((12 + ($2 * 466 + $1) * 4)) count=3 2>/dev/null | od -An -tu1 | tr -s ' ' | sed 's/^ //'; }
+open_addon() { sh_ input keyevent 224 >/dev/null; sh_ am force-stop "$1" >/dev/null; sleep 1; [ "$(kip open --arg "app:$1")" = ok ] && sleep 8; }
+
+# Audiobookshelf: Connect, server address, Submit, then username, password, Submit.
+abs_login() {
+  have_app com.audiobookshelf.app || return 0
+  if ! open_addon com.audiobookshelf.app; then warn "Couldn't open Audiobookshelf. Update Kip, then run the add-ons again."; return 0; fi
+  sh_ input tap 232 342 >/dev/null; sleep 3                       # Connect
+  tap_type 232 172 "$ABS_URL"; sh_ input tap 388 251 >/dev/null; sleep 6   # server, Submit
+  tap_type 232 163 "$ABS_USER"; tap_type 232 231 "$ABS_PASS"; ABS_PASS=""
+  sh_ input tap 363 311 >/dev/null; sleep 6                       # Submit
+  set -- $(pixel 60 386)
+  if [ "${1:-0}" -gt 45 ] && [ "${1:-0}" -gt $(( ${2:-0} + 15 )) ]; then
+    warn "Audiobookshelf didn't sign in. Check the address (the watch must reach it; a Tailscale name works) and your username and password."
+  elif [ "$(focus_of)" = "com.audiobookshelf.app/com.audiobookshelf.app.MainActivity" ]; then ok "Audiobookshelf signed in to $ABS_URL (check it on the watch)"
+  else warn "Audiobookshelf showed something unexpected. Open it on the watch to check."; fi
+  sh_ input keyevent 3 >/dev/null
+}
+
+# Pocket Casts account (optional: it plays podcasts without one; signing in brings your subscriptions).
+pc_login() {
+  have_app au.com.shiftyjelly.pocketcasts || return 0
+  if ! open_addon au.com.shiftyjelly.pocketcasts; then warn "Couldn't open Pocket Casts. Update Kip, then run the add-ons again."; return 0; fi
+  case "$(focus_of)" in *OnboardingActivity*) ;; *) ok "Pocket Casts is already set up (open it to check your account)"; sh_ input keyevent 3 >/dev/null; return 0 ;; esac
+  sh_ input tap 233 414 >/dev/null; sleep 3                       # Log in
+  sh_ input keyevent 111 >/dev/null; sleep 1
+  tap_type 232 125 "$PC_EMAIL"; tap_type 232 214 "$PC_PASS"; PC_PASS=""
+  sh_ input tap 232 347 >/dev/null                                 # Continue with email
+  local i; for i in $(seq 1 10); do sleep 2; case "$(focus_of)" in *OnboardingActivity*) ;; *) break ;; esac; done
+  case "$(focus_of)" in
+    *OnboardingActivity*) warn "Pocket Casts didn't accept that email or password." ;;
+    *) ok "Pocket Casts signed in" ;;
+  esac
+  sh_ input keyevent 3 >/dev/null
 }
 
 # Signs Jellify in to Jellyfin by filling its sign-in screens, which are too big to use on the watch.
@@ -105,12 +150,15 @@ jellify_login() {
 
 bold "Your details (press Enter to skip one that's already set)"
 WIFI_NAME=""; WIFI_PASS=""; TOKEN=""; TP_USER=""; TP_PASS=""; PLUGINS=""; ADDONS="${ADDONS:-}"; JF_URL=""; JF_USER=""; JF_PASS=""
+ABS_URL=""; ABS_USER=""; ABS_PASS=""; PC_EMAIL=""; PC_PASS=""
 if [ -n "${SETUP_FD:-}" ]; then # from setup_gui.py, through a pipe
   IFS= read -r WIFI_NAME <&"$SETUP_FD"; IFS= read -r WIFI_PASS <&"$SETUP_FD"; IFS= read -r TOKEN <&"$SETUP_FD"
   IFS= read -r TP_USER <&"$SETUP_FD"; IFS= read -r TP_PASS <&"$SETUP_FD"
   IFS= read -r PLUGINS <&"$SETUP_FD" || true # such as signal=1,lights=0
   IFS= read -r ADDONS <&"$SETUP_FD" || true  # such as google,pocketcasts,jellify
   IFS= read -r JF_URL <&"$SETUP_FD" || true; IFS= read -r JF_USER <&"$SETUP_FD" || true; IFS= read -r JF_PASS <&"$SETUP_FD" || true
+  IFS= read -r ABS_URL <&"$SETUP_FD" || true; IFS= read -r ABS_USER <&"$SETUP_FD" || true; IFS= read -r ABS_PASS <&"$SETUP_FD" || true
+  IFS= read -r PC_EMAIL <&"$SETUP_FD" || true; IFS= read -r PC_PASS <&"$SETUP_FD" || true
   eval "exec $SETUP_FD<&-"
   ok "Received from the setup window"
 elif [ "${ADDONS_ONLY:-}" != 1 ]; then
