@@ -13,7 +13,16 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 RAW = "https://raw.githubusercontent.com/alexsludds/opencharm/main/tools/setup.sh"
 KEY = secrets.token_urlsafe(24)
-FIELDS = ("wifi", "wifi_password", "token", "tplink_user", "tplink_password")
+FIELDS = ("wifi", "wifi_password", "token", "tplink_user", "tplink_password", "plugins")
+# id, name, what it does, what is left to do by hand after setup. Ids match PluginHost in Plugins.kt.
+PLUGINS = (
+    ("signal", "Signal", "Message alerts, read aloud, dictated replies", "Install Signal on the watch and link it: on your phone, Signal > Settings > Linked devices."),
+    ("whatsapp", "WhatsApp", "Message alerts, read aloud, dictated replies", "Open WhatsApp on the watch and link it: on your phone, WhatsApp > Settings > Linked devices."),
+    ("twofa", "Codes", "Two-factor codes behind a PIN", "On the watch, swipe up > Plugins > Codes to set a PIN and import your codes."),
+    ("lights", "Lights", "TP-Link Kasa plugs and bulbs", ""),
+    ("listening", "Listening", "Podcasts, music and audiobooks", "Install your player on the watch and sign in, such as Pocket Casts, Finamp or Audiobookshelf."),
+    ("timers", "Timers", "Timers and alarms", ""),
+)
 lock = threading.Lock()
 run = {"state": "idle", "log": ""}
 
@@ -41,9 +50,16 @@ def parse_scan(text):
             for n, (r, f) in sorted(best.items(), key=lambda kv: -kv[1][0])]
 
 
+def parse_plugins(text):
+    """{"signal": True, ...} from the watch, or {} when Kip isn't on it yet or is too old to say."""
+    m = re.search(r"result=ok ([a-z0-9_]+=[01](?:,[a-z0-9_]+=[01])*)", text)
+    return {k: v == "1" for k, v in (p.split("=") for p in m.group(1).split(","))} if m else {}
+
+
 def networks():
     if "1" not in adb("getprop sys.boot_completed"):
-        return {"watch": False, "networks": []}
+        return {"watch": False, "networks": [], "plugins": {}}
+    plugins = parse_plugins(adb("content call --uri content://dev.opencharm.setup --method plugins"))
     adb("svc wifi enable; input keyevent 224")  # it only scans with the screen on
     found = []
     for _ in range(8):
@@ -52,7 +68,7 @@ def networks():
             break
         adb("input keyevent 224")
         time.sleep(2)
-    return {"watch": True, "networks": found}
+    return {"watch": True, "networks": found, "plugins": plugins}
 
 
 def setup_script():
@@ -100,7 +116,9 @@ form,#out{background:var(--card);border:1px solid var(--line);border-radius:14px
 label{display:block;font-weight:600;margin:16px 0 6px}label:first-child{margin-top:0}small{display:block;color:var(--soft);margin-top:6px}
 input,select{width:100%;font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink)}
 button{font:inherit;cursor:pointer}.pw{position:relative}.pw input{padding-right:68px}.pw button{position:absolute;right:4px;top:4px;bottom:4px;min-width:56px;border:0;border-radius:7px;background:none;color:var(--go);font-size:14px;font-weight:600}.go{width:100%;margin-top:22px;padding:12px;border:0;border-radius:10px;background:var(--go);color:var(--on);font-weight:650}
-.go:disabled{opacity:.5;cursor:default}.link{border:0;background:none;color:var(--go);padding:6px 0}details{margin-top:18px}summary{cursor:pointer;color:var(--soft)}
+.go:disabled{opacity:.5;cursor:default}.link{border:0;background:none;color:var(--go);padding:6px 0}fieldset{border:0;padding:0;margin:20px 0 0}legend{font-weight:600;padding:0;margin-bottom:2px}
+.pl{display:flex;gap:12px;align-items:flex-start;font-weight:400;margin:0;padding:9px 0;border-bottom:1px solid var(--line);cursor:pointer}.pl input{width:18px;height:18px;margin:3px 0 0;accent-color:var(--go);flex:none}.pl b{font-weight:600}.pl small{margin:0}
+#tplink{padding:10px 0 14px 30px;border-bottom:1px solid var(--line)}#todo ul{margin:6px 0 0;padding-left:20px}#todo li{margin:4px 0}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.55 ui-monospace,Menlo,monospace;margin:12px 0 0}:focus-visible{outline:2px solid var(--go);outline-offset:2px}
 </style><main><h1>Set up Kip</h1><p>Keep the watch on its cradle. Everything goes straight to it over USB and isn't saved on this computer.</p>
 <form id="f" autocomplete="off"><label for="wifi">Wi-Fi network</label><select id="wifi"><option value="">Looking for networks…</option></select>
@@ -108,15 +126,21 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.55 ui-monospace,Menl
 <div id="other" hidden><label for="name">Network name</label><input id="name" autocapitalize="off" spellcheck="false"></div>
 <label for="wifi_password">Wi-Fi password</label><input id="wifi_password" type="password" autocomplete="off">
 <label for="token">Muse SDK token</label><input id="token" type="password" autocomplete="off"><small>From gadgets.muse.ai, under SDK tokens.</small>
-<details><summary>TP-Link lights (optional)</summary><label for="tplink_user">Email</label><input id="tplink_user" autocomplete="off">
-<label for="tplink_password">Password</label><input id="tplink_password" type="password" autocomplete="off"></details>
+<fieldset><legend>Plugins</legend><div id="plugins"></div><small>You can change these later on the watch: swipe up &gt; Plugins.</small></fieldset>
+<div id="tplink" hidden><label for="tplink_user">TP-Link email (optional)</label><input id="tplink_user" autocomplete="off" autocapitalize="off" spellcheck="false">
+<label for="tplink_password">TP-Link password (optional)</label><input id="tplink_password" type="password" autocomplete="off"><small>Only needed to control the lights away from home.</small></div>
 <button class="go" id="go">Set up the watch</button></form>
-<section id="out" hidden><strong id="status" role="status">Setting up…</strong><pre id="log"></pre><button class="go" id="back" hidden>Back</button></section>
+<section id="out" hidden><strong id="status" role="status">Setting up…</strong><div id="todo" hidden><p></p><strong>Still to do for your plugins</strong><ul></ul></div><pre id="log"></pre><button class="go" id="back" hidden>Back</button></section>
 <script>
-const $=i=>document.getElementById(i),K="__KEY__",api=(p,o)=>fetch("/"+K+"/"+p,o).then(r=>r.json());
+const P=__PLUGINS__,$=i=>document.getElementById(i),K="__KEY__",api=(p,o)=>fetch("/"+K+"/"+p,o).then(r=>r.json());
+const box=id=>$("p_"+id);let touched=false;
+for(const[id,name,what]of P){const l=document.createElement("label"),c=document.createElement("input"),s=document.createElement("span"),b=document.createElement("b"),t=document.createElement("small");
+ l.className="pl";c.type="checkbox";c.id="p_"+id;c.checked=true;c.onchange=()=>{touched=true;lights()};b.textContent=name;t.textContent=what;s.append(b,t);l.append(c,s);$("plugins").append(l);if(id==="lights")$("plugins").append($("tplink"))}
+function lights(){$("tplink").hidden=!box("lights").checked}lights();
 async function look(){const s=$("wifi");s.replaceChildren(new Option("Looking for networks…",""));$("again").disabled=true;
  let r={watch:false,networks:[]};try{r=await api("networks")}catch(e){}$("again").disabled=false;
- s.replaceChildren(new Option(r.watch?"Choose a network":"Watch not found. Check the cradle and USB Debug","") );
+ if(!touched)for(const[id]of P)if(id in(r.plugins||{}))box(id).checked=r.plugins[id];lights();
+ s.replaceChildren(new Option(r.watch?"Choose a network":"Watch not found. Check the cradle","") );
  for(const n of r.networks){const o=new Option(n.name+(n.supported?(n.secure?"":" (open)"):" (needs a username, join on the watch)"),n.name);o.disabled=!n.supported;s.add(o)}
  s.add(new Option("Other network…","\\u0000"));pick()}
 function pick(){$("other").hidden=$("wifi").value!=="\\u0000"}
@@ -127,12 +151,14 @@ for(const i of document.querySelectorAll("input[type=password]")){const w=docume
 $("wifi").onchange=pick;$("again").onclick=look;
 $("f").onsubmit=async e=>{e.preventDefault();const b={wifi:$("wifi").value==="\\u0000"?$("name").value:$("wifi").value};
  for(const k of["wifi_password","token","tplink_user","tplink_password"])b[k]=$(k).value;
+ b.plugins=P.map(([id])=>id+"="+(box(id).checked?1:0)).join(",");if(!box("lights").checked)b.tplink_user=b.tplink_password="";
  if(!b.wifi&&!confirm("No Wi-Fi network chosen. Continue without one?"))return;
  $("go").disabled=true;try{await api("start",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)})}catch(e){$("go").disabled=false;alert("The setup window lost its connection. Open it again.");return}
  $("go").disabled=false;$("f").hidden=true;$("out").hidden=false;$("back").hidden=true;$("status").textContent="Setting up…";poll()};
 async function poll(){let r;try{r=await api("progress")}catch(e){$("status").textContent="The setup window was closed.";return}
  $("log").textContent=r.log.trim();if(r.state==="running"){if(/Waiting for the Muse app/.test(r.log))$("status").textContent="Now add the watch in the Muse app";return setTimeout(poll,1000)}
  $("status").textContent=r.state==="done"?"Finished":"Setup stopped. The last lines say why.";$("back").hidden=r.state==="done";
+ const todo=P.filter(p=>box(p[0]).checked&&p[3]);$("todo").hidden=r.state!=="done"||!todo.length;$("todo").querySelector("ul").replaceChildren(...todo.map(p=>{const l=document.createElement("li");l.textContent=p[1]+": "+p[3];return l}));
  if(r.state==="done")for(const k of["wifi_password","token","tplink_password"])$(k).value=""}
 $("back").onclick=()=>{$("out").hidden=true;$("f").hidden=false};look();
 </script></main></html>"""
@@ -164,7 +190,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         r = self.route()
         if r == "":
-            self.reply(PAGE.replace("__KEY__", html.escape(KEY)), "text/html")
+            self.reply(PAGE.replace("__KEY__", html.escape(KEY)).replace("__PLUGINS__", json.dumps(PLUGINS)), "text/html")
         elif r == "networks":
             self.reply(json.dumps(networks()))
         elif r == "progress":

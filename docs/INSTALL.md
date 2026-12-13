@@ -49,6 +49,10 @@ Wi-Fi password and Muse SDK token, and press **Set up the watch**. What you type
 to the watch over USB; it isn't saved or sent anywhere else. Networks that also ask for a
 username aren't supported: join those on the watch.
 
+Tick the plugins you want: Signal, WhatsApp, Codes, Lights, Listening and Timers. Lights shows
+optional TP-Link fields. Setup ends with a list of what's left to do for the plugins you chose,
+such as linking Signal. You can change plugins later on the watch: swipe up > **Plugins**.
+
 **Show** next to a password or the token lets you check what you typed.
 
 Tap **Allow** if the watch asks about USB debugging. Setup then installs Kip, makes it

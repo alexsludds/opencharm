@@ -41,6 +41,9 @@ setup() { local want="$1" out; shift; out="$(adb shell "$SETUP $*" 2>&1)"; echo 
 setup "result=ok" token --arg "$(printf 'Test-Token_AbC' | base64)"
 setup "result=ok" wifi --arg "$(printf 'No Such Net' | base64):$(printf 'password1' | base64)"
 setup "token=true paired=false" status
+setup "signal=0,whatsapp=1" plugins --arg signal=0,whatsapp=1
+setup "result=ok signal=1" plugins --arg signal=1
+setup "unknown plugin" plugins --arg nope=1
 setup "result=ok" pair
 sleep 3; adb exec-out screencap -p > "$OUT/setup-pair.png" || true
 

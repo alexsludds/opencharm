@@ -38,6 +38,12 @@ class SetupProvider : ContentProvider() {
                 "wifi" -> { val (ssid, pass) = arg!!.split(":").map(::decode); joinWifi(app, ssid, pass) }
                 "token" -> { app.muse.sdkToken = decode(arg!!); if (app.muse.sdkToken == decode(arg).trim()) "ok" else "not saved" }
                 "tplink" -> { val (user, pass) = arg!!.split(":").map(::decode); app.lights.saveLogin(user, pass); "ok" }
+                "plugins" -> { // "signal=1,lights=0" switches those; with nothing to switch, lists them
+                    val known = app.plugins.all.map { it.id }
+                    val want = arg.orEmpty().split(",").filter { it.isNotBlank() }.map { it.substringBefore("=") to (it.substringAfter("=") == "1") }
+                    if (want.any { it.first !in known }) "unknown plugin"
+                    else { want.forEach { (id, on) -> app.plugins.setOn(id, on) }; "ok " + known.joinToString(",") { "$it=${if (app.plugins.isOn(it)) 1 else 0}" } }
+                }
                 "pair" -> {
                     app.startActivity(Intent(app, SettingsActivity::class.java).putExtra(SettingsActivity.PAIR, true)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
