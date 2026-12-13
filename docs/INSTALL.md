@@ -142,8 +142,7 @@ releases, so none needs a Google account. A **Google account** is there for othe
 apps, but Google's sign-in page may not load on the LOKMAT's old built-in web engine.
 
 To add more later, open Kip Hub, tick the add-ons and press **Install add-ons only**. Over
-Wi-Fi, Kip downloads Audiobookshelf and Jellify itself and opens Pocket Casts' store page; the
-Google account and Jellify sign-in need the cable. Apps already on the watch show as installed.
+Wi-Fi, Kip downloads the apps itself; the Google account and Jellify sign-in need the cable. Apps already on the watch show as installed.
 
 Then swipe up on Kip and open **Listening**. Open each app from there and sign in to your
 server by its Tailscale name (for example `http://nas:8096`), and pair earbuds under
