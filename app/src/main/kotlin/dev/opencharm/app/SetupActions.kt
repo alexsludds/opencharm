@@ -38,7 +38,8 @@ object SetupActions {
                 if (intent == null) "unknown" else if (LauncherActivity.openFromSetup(intent)) "ok" else "kip not in front"
             }
             "status" -> "ok wifi=${onWifi(app)} token=${!app.muse.sdkToken.isNullOrEmpty()} paired=${app.muse.paired} muse=${app.director.conn}" +
-            " battery=${app.director.batteryPercent} charging=${app.director.isCharging} build=${app.updater.installedCode / 10} owner=${(app.getSystemService(Context.DEVICE_POLICY_SERVICE) as android.app.admin.DevicePolicyManager).isDeviceOwnerApp(app.packageName)}"
+            " battery=${app.director.batteryPercent} charging=${app.director.isCharging} build=${app.updater.installedCode / 10} owner=${(app.getSystemService(Context.DEVICE_POLICY_SERVICE) as android.app.admin.DevicePolicyManager).isDeviceOwnerApp(app.packageName)}" +
+                " music=${app.sources.jellyfin != null} books=${app.sources.books != null} podcasts=${app.sources.podcasts != null}"
             "addons" -> "ok " + Addons.all.joinToString(",") { "${it.id}=${if (Addons.installed(app, it)) 1 else 0}" }
             "addon" -> Addons.byId(arg)?.let { Addons.install(app, it) } ?: "unknown add-on"
             // Setup types sign-ins by pasting: the watch's key handling drops or moves Shift on typed keys
