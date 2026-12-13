@@ -44,4 +44,19 @@ class LocalIntentsTest {
         assertNull(p("write an email to my landlord about the heating"))
         assertEquals("1 hour 30 minutes", LocalIntents.say(5400))
     }
+
+    @Test fun listening() {
+        assertEquals(LocalIntent.Listen("podcast"), p("play my latest podcast"))
+        assertEquals(LocalIntent.Listen("podcast"), p("Put on the newest episode."))
+        assertEquals(LocalIntent.Listen("book"), p("resume my book"))
+        assertEquals(LocalIntent.Listen("book"), p("continue my audiobook"))
+        assertEquals(LocalIntent.Listen("last"), p("pick up where I left off"))
+        assertEquals(LocalIntent.Speed(1.5f), p("play at 1.5x"))
+        assertEquals(LocalIntent.Speed(1f), p("speed normal"))
+        assertEquals(LocalIntent.Sleep(1200), p("set a sleep timer for 20 minutes"))
+        assertEquals(LocalIntent.Sleep(0), p("sleep at the end of this episode"))
+        assertEquals(LocalIntent.Sleep(-1), p("cancel the sleep timer"))
+        assertEquals(Timer(300), p("set a timer for 5 minutes"))
+        assertEquals(Media("play"), p("resume"))
+    }
 }

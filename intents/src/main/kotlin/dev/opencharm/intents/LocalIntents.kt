@@ -11,6 +11,10 @@ sealed class LocalIntent {
     object ReadMessages : LocalIntent()
     object Quiet : LocalIntent()
     object Help : LocalIntent()
+    /** Play something of Kip's own: the newest podcast episode, the book you're in, or what you last played. */
+    data class Listen(val what: String) : LocalIntent()  // podcast, book, last
+    data class Speed(val rate: Float) : LocalIntent()
+    data class Sleep(val seconds: Long) : LocalIntent()  // 0: at the end of this episode; -1: off
 }
 
 /**
@@ -25,9 +29,14 @@ object LocalIntents {
     )
 
     fun parse(raw: String): LocalIntent? {
-        val s = " " + raw.lowercase().replace(Regex("[^a-z0-9:' -]"), " ").replace(Regex("\\s+"), " ").trim() + " "
+        val s = " " + raw.lowercase().replace(Regex("[^a-z0-9:'. -]"), " ").replace(Regex("\\.(?!\\d)"), " ").replace(Regex("\\s+"), " ").trim() + " "
         fun has(vararg w: String) = w.any { s.contains(" $it ") }
 
+        if (has("sleep") && has("timer", "in", "after", "off", "cancel", "end")) {
+            if (has("off", "cancel", "stop")) return LocalIntent.Sleep(-1)
+            if (has("end", "episode", "chapter")) return LocalIntent.Sleep(0)
+            duration(s)?.let { return LocalIntent.Sleep(it) }
+        }
         if (has("cancel", "stop", "clear") && has("timer", "timers", "alarm")) return LocalIntent.CancelTimer
         if (has("timer") || (has("set", "start") && unitIn(s)) || s.trim().matches(Regex("(remind me in|in) .*"))) {
             val secs = duration(s)
@@ -44,8 +53,15 @@ object LocalIntents {
                 ?.ifBlank { null }
             return LocalIntent.Lights(on, name)
         }
+        Regex(" (?:speed|play|playback)(?: speed)?(?: to| at)? (\\d(?:\\.\\d+)?|normal|double) ?(?:x|times|speed)? ").find(s)?.let { m ->
+            val v = m.groupValues[1]
+            return LocalIntent.Speed(when (v) { "normal" -> 1f; "double" -> 2f; else -> v.toFloat() })
+        }
+        if (has("podcast", "podcasts", "episode") && has("play", "latest", "newest", "put on", "start")) return LocalIntent.Listen("podcast")
+        if (has("book", "audiobook") && has("resume", "play", "continue", "read", "keep")) return LocalIntent.Listen("book")
         if (has("pause", "stop") && !has("timer")) return LocalIntent.Media("pause")
-        if (has("resume", "unpause") || s.trim() == "play" || has("play music", "keep playing", "play podcast", "play my book")) return LocalIntent.Media("play")
+        if (has("pick up where", "where i left off", "last thing", "what i was listening")) return LocalIntent.Listen("last")
+        if (has("resume", "unpause") || s.trim() == "play" || has("play music", "keep playing")) return LocalIntent.Media("play")
         if (has("back", "rewind", "forward")) {
             val secs = duration(s) ?: 30
             return LocalIntent.Media(if (has("forward")) "forward" else "back", secs)

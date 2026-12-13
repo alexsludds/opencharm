@@ -49,6 +49,7 @@ class LauncherActivity : Activity(), PluginUi {
     private var relock = false         // left kiosk to open something; lock again on return
     private lateinit var panel: Panel
     private lateinit var root: android.widget.FrameLayout
+    private lateinit var homePlayer: HomePlayer
     private var overlay: View? = null
     private var afterStorage: (() -> Unit)? = null
     val isDeviceOwner: Boolean get() = (getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager).isDeviceOwnerApp(packageName)
@@ -65,7 +66,12 @@ class LauncherActivity : Activity(), PluginUi {
         tiles = MediaTiles(this)
         root = android.widget.FrameLayout(this).apply {
             setBackgroundColor(android.graphics.Color.BLACK)
-            addView(kip); addView(tiles); addView(panel)
+            addView(kip)
+            homePlayer = HomePlayer(this@LauncherActivity)
+            val s = minOf(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
+            addView(homePlayer, android.widget.FrameLayout.LayoutParams((s * .62).toInt(), android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
+                android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL).apply { bottomMargin = (s * .045).toInt() })
+            addView(tiles); addView(panel)
         }
         setContentView(root)
         kip.subtitle = app.provider.name
@@ -440,6 +446,9 @@ class LauncherActivity : Activity(), PluginUi {
     }
 
     /** Kip's own music library and player (Jellyfin). */
+    /** Opens Now Playing on the player screen that's up, once it's laid out. */
+    fun openNowPlaying() { val o = overlay as? RoundScreen ?: return; o.post { o.openNowPlaying() } }
+
     fun showLibrary() = showOverlay(MusicScreen(this) { closeOverlay() }, secure = false)
 
     /** Kip's own audiobook library and player (Audiobookshelf). */
@@ -508,7 +517,7 @@ class LauncherActivity : Activity(), PluginUi {
 
     companion object {
         private const val RESUME_CHECK_MS = 700L
-        @Volatile private var live: java.lang.ref.WeakReference<LauncherActivity>? = null
+        @Volatile internal var live: java.lang.ref.WeakReference<LauncherActivity>? = null
         /** For setup (SetupProvider): opens a screen outside kiosk mode, such as Google sign-in. */
         fun openFromSetup(intent: Intent): Boolean {
             val a = live?.get()?.takeUnless { it.isFinishing || it.isDestroyed } ?: return false

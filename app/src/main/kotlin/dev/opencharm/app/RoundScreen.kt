@@ -442,7 +442,7 @@ abstract class RoundScreen(protected val activity: LauncherActivity, private val
                 val next = KipPlayer.SPEEDS.firstOrNull { it > now + .01f } ?: KipPlayer.SPEEDS.first()
                 sources.setSpeed(k, next); update()
             }
-            setOnLongClickListener { closeNowPlaying(); open { speedPage() }; true }
+            setOnLongClickListener { Buzz.tick(context); closeNowPlaying(); open { speedPage() }; true }
         }
 
         /** The crown turns the volume while Now Playing is up. */
@@ -499,7 +499,7 @@ abstract class RoundScreen(protected val activity: LauncherActivity, private val
                 })
             }
             addView(col, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-            ring.onSeek = { f -> nowSeek((nowDuration() * f).toLong()) }
+            ring.onSeek = { f -> Buzz.tick(context); nowSeek((nowDuration() * f).toLong()) }
             update()
         }
 

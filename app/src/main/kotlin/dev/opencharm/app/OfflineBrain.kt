@@ -6,7 +6,9 @@ import android.os.BatteryManager
 import dev.opencharm.intents.LocalIntent
 import dev.opencharm.intents.LocalIntents
 import dev.opencharm.kip.States
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -44,6 +46,37 @@ class OfflineBrain(private val app: CharmApp) {
         if (keep) app.voice.stopDictation() else { app.voice.cancelDictation(); app.director.cancelListening() }
     }
 
+    /** Plays the newest episode of your shows, the book you're in, or whatever you last played. */
+    suspend fun listen(what: String): Pair<dev.opencharm.kip.KipState, String> = withContext(Dispatchers.IO) {
+        val src = app.sources
+        when (what) {
+            "podcast" -> {
+                val downloaded = src.downloads.onWatch().filter { !it.played }
+                val e = try { src.podcasts?.newReleases()?.firstOrNull { !it.played } } catch (_: Exception) { null } ?: downloaded.firstOrNull()
+                    ?: return@withContext States.confused to if (src.podcasts == null) "Sign me in to Pocket Casts first" else "No new episodes"
+                withContext(Dispatchers.Main) { src.playEpisodes(listOf(e)) }
+                States.music to "Playing ${e.showTitle ?: "the latest episode"}"
+            }
+            "book" -> {
+                val a = src.books ?: return@withContext States.confused to "Sign me in to Audiobookshelf first"
+                val item = try { a.inProgress().firstOrNull() } catch (_: Exception) { null }
+                if (item == null) {
+                    val last = src.lastPlayed()?.takeIf { it.bookItem != null } ?: return@withContext States.confused to "No book in progress"
+                    withContext(Dispatchers.Main) { src.resumeLast() }
+                    return@withContext States.music to "Back to ${last.track.title}"
+                }
+                val s = a.open(item.id)
+                withContext(Dispatchers.Main) { src.playBook(s) }
+                States.music to "Back to ${item.title}"
+            }
+            else -> {
+                val last = src.lastPlayed() ?: return@withContext States.confused to "Nothing to pick up yet"
+                withContext(Dispatchers.Main) { src.resumeLast() }
+                States.music to "Back to ${last.track.title}"
+            }
+        }
+    }
+
     suspend fun handle(text: String) {
         val intent = LocalIntents.parse(text)
         val (state, reply) = try { run(intent) } catch (e: Exception) { States.error to (e.message ?: "That didn't work") }
@@ -67,6 +100,21 @@ class OfflineBrain(private val app: CharmApp) {
                 "forward" -> app.media.seekBy(i.seconds); "back" -> app.media.seekBy(-i.seconds) }
             States.music to when (i.action) { "play" -> "Playing"; "pause" -> "Paused"; "next" -> "Skipped"
                 "forward" -> "Forward ${LocalIntents.say(i.seconds)}"; else -> "Back ${LocalIntents.say(i.seconds)}" }
+        }
+        is LocalIntent.Listen -> listen(i.what)
+        is LocalIntent.Speed -> {
+            val t = app.sources.player.current
+            if (t == null) States.confused to "Nothing's playing"
+            else { val r = i.rate.coerceIn(.5f, 3f); app.sources.setSpeed(app.sources.kindOf(t), r); States.music to "Playing at ${r}x".replace(".0x", "x") }
+        }
+        is LocalIntent.Sleep -> {
+            val p = app.sources.player
+            when {
+                i.seconds < 0 -> { p.sleepOff(); States.done to "Sleep timer off" }
+                p.current == null -> States.confused to "Nothing's playing"
+                i.seconds == 0L -> { p.sleepAfterThis(); States.done to "I'll stop at the end of this one" }
+                else -> { p.sleepIn(((i.seconds + 59) / 60).toInt()); States.done to "Sleeping in ${LocalIntents.say(i.seconds)}" }
+            }
         }
         LocalIntent.Time -> States.idle to "It's " + SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date())
         LocalIntent.Battery -> {
