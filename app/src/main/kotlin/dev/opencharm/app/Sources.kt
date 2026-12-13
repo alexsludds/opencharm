@@ -65,9 +65,60 @@ class Sources(private val context: Context, private val store: SecureStore, val 
     private var tickAt = 0L
     private var sentAt = -1L
 
+    // ---- playback settings and what you last played
+
+    private val playPrefs = context.getSharedPreferences("player", Context.MODE_PRIVATE)
+    enum class Kind { MUSIC, PODCAST, BOOK }
+    fun kindOf(t: Track) = when { t.id.startsWith(PocketCasts.EPISODE) -> Kind.PODCAST; t.id.startsWith(Audiobookshelf.BOOK) -> Kind.BOOK; else -> Kind.MUSIC }
+    fun speed(k: Kind) = if (k == Kind.MUSIC) 1f else playPrefs.getFloat("speed.$k", 1f)
+    fun setSpeed(k: Kind, v: Float) { playPrefs.edit().putFloat("speed.$k", v).apply(); player.applySpeed() }
+    fun skipSilence(k: Kind) = k != Kind.MUSIC && playPrefs.getBoolean("silence.$k", false)
+    fun setSkipSilence(k: Kind, on: Boolean) { playPrefs.edit().putBoolean("silence.$k", on).apply(); player.refreshSilence() }
+
+    /** What you last played, kept across restarts, for the Resume tile and "resume" by voice. */
+    class Last(val track: Track, val positionMs: Long, val bookItem: String?, val at: Long)
+
+    fun lastPlayed(): Last? = try {
+        playPrefs.getString("last", null)?.let { s ->
+            val o = org.json.JSONObject(s)
+            Last(Track(o.getString("id"), o.getString("title"), o.optString("artist").ifEmpty { null }, o.optString("album").ifEmpty { null },
+                o.optLong("duration"), o.getString("url"), 0, 0, o.optString("art").ifEmpty { null }),
+                o.optLong("pos"), o.optString("book").ifEmpty { null }, o.optLong("at"))
+        }
+    } catch (_: Exception) { null }
+
+    private fun rememberLast(t: Track, pos: Long) {
+        val bookItem = book?.itemId?.takeIf { t.id.startsWith(Audiobookshelf.BOOK) }
+        val o = org.json.JSONObject().put("id", t.id).put("title", if (bookItem != null) book?.title ?: t.title else t.title)
+            .put("artist", (if (bookItem != null) book?.author else t.artist) ?: "").put("album", t.album ?: "")
+            .put("duration", if (bookItem != null) book?.durationMs ?: t.durationMs else t.durationMs).put("url", t.url).put("art", t.art ?: "")
+            .put("pos", if (bookItem != null) t.offsetMs + pos else pos).put("book", bookItem ?: "").put("at", System.currentTimeMillis())
+        playPrefs.edit().putString("last", o.toString()).apply()
+    }
+
+    /** Plays what you last played from where you stopped. [done] gets an error to show, or null. */
+    fun resumeLast(done: (String?) -> Unit = {}) {
+        val last = lastPlayed() ?: return done("Nothing to resume yet")
+        val t = last.track
+        when {
+            last.bookItem != null -> {
+                val a = books ?: return done("Sign Kip in to Audiobookshelf first")
+                fetch({ a.open(last.bookItem) }) { s, err -> if (s == null) done(err) else { playBook(s); done(null) } }
+            }
+            t.id.startsWith(PocketCasts.EPISODE) -> {
+                val file = downloads.file(t.id.removePrefix(PocketCasts.EPISODE))?.absolutePath
+                player.play(listOf(t.copy(url = file ?: t.url, startMs = last.positionMs))); done(null)
+            }
+            else -> { player.play(listOf(t.copy(startMs = last.positionMs))); done(null) }
+        }
+    }
+
     init {
+        player.speedFor = { t -> speed(kindOf(t)) }
+        player.skipSilenceFor = { t -> skipSilence(kindOf(t)) }
         player.resolve = { t -> if (t.url.startsWith(Audiobookshelf.SCHEME)) books?.resolve(t.url) ?: t.url else t.url }
         player.onProgress = { t, pos, stopped ->
+            rememberLast(t, pos)
             val j = jellyfin
             if (j != null && t.id.startsWith(Jellyfin.SONG)) work.execute { j.reportPlaying(t, pos, stopped) }
             if (stopped && t.id.startsWith(Audiobookshelf.BOOK)) syncBook()

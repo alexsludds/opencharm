@@ -13,7 +13,7 @@ import android.graphics.drawable.Drawable
  * play or skip symbols. Each is drawn in a unit box scaled to the drawable's bounds.
  */
 class Glyph(private val kind: Kind, color: Int, private val seconds: Int = 30) : Drawable() {
-    enum class Kind { PLAY, PAUSE, PREV, NEXT, BACK, FORWARD, LEFT, QUEUE, CHECK, DOWN, RESTART, TRASH, CIRCLE, DISC, PERSON, SPARK, SHUFFLE, SEARCH, MIC, GEAR, CHAPTERS }
+    enum class Kind { PLAY, PAUSE, PREV, NEXT, BACK, FORWARD, LEFT, QUEUE, CHECK, DOWN, RESTART, MOON, SPEAKER, TRASH, CIRCLE, DISC, PERSON, SPARK, SHUFFLE, SEARCH, MIC, GEAR, CHAPTERS }
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; style = Paint.Style.FILL }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
@@ -42,6 +42,15 @@ class Glyph(private val kind: Kind, color: Int, private val seconds: Int = 30) :
             Kind.NEXT -> { c.drawPath(path { moveTo(.22f, .24f); lineTo(.64f, .5f); lineTo(.22f, .76f); close() }, rounded(fill)); c.drawRoundRect(rect(.68f, .24f, .78f, .76f), r, r, fill) }
             Kind.BACK, Kind.FORWARD -> skip(c, kind == Kind.FORWARD)
             Kind.RESTART -> skip(c, false, label = false)
+            Kind.MOON -> c.drawPath(path {
+                addCircle(.5f, .5f, .32f, Path.Direction.CW)
+                op(Path().apply { addCircle(.66f, .38f, .28f, Path.Direction.CW) }, Path.Op.DIFFERENCE)
+            }, fill)
+            Kind.SPEAKER -> {
+                c.drawPath(path { moveTo(.16f, .4f); lineTo(.3f, .4f); lineTo(.5f, .22f); lineTo(.5f, .78f); lineTo(.3f, .6f); lineTo(.16f, .6f); close() }, rounded(fill))
+                c.drawArc(rect(.42f, .34f, .7f, .66f), -50f, 100f, false, line)
+                c.drawArc(rect(.38f, .2f, .86f, .8f), -50f, 100f, false, line)
+            }
             Kind.TRASH -> { line(c, .2f, .26f, .8f, .26f); line(c, .42f, .16f, .58f, .16f); c.drawPath(path { moveTo(.28f, .34f); lineTo(.34f, .84f); lineTo(.66f, .84f); lineTo(.72f, .34f) }, line) }
             Kind.CIRCLE -> c.drawCircle(x(.5f), y(.5f), .3f * k, line)
             Kind.DISC -> { c.drawCircle(x(.5f), y(.5f), .34f * k, line); c.drawCircle(x(.5f), y(.5f), .08f * k, fill) }
