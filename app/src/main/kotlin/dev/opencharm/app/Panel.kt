@@ -250,7 +250,7 @@ class Panel(private val activity: LauncherActivity) : FrameLayout(activity) {
             val pkg = app.media.player(kind)
             val name = pkg?.let { p -> try { context.packageManager.getApplicationLabel(context.packageManager.getApplicationInfo(p, 0)).toString() } catch (_: Exception) { p } }
             addView(when {
-                pkg != null -> row(kind.label, name ?: "") { close(); app.media.open(kind) }
+                pkg != null -> row(kind.label, name ?: "") { close(); activity.showPlayer(pkg, kind.label) }
                 kind == Media.Kind.PODCASTS -> row(kind.label, "Get Pocket Casts from the Play Store") {
                     close(); activity.openOutside(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("market://details?id=" + Media.POCKET_CASTS)))
                 }

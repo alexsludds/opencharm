@@ -386,6 +386,12 @@ class LauncherActivity : Activity(), PluginUi {
 
     private val twofa get() = app.plugins.byId("twofa") as TwoFactorPlugin
 
+    /** Kip's own screen for a player app, in place of the app's full interface. */
+    fun showPlayer(pkg: String, label: String) {
+        val screen = PlayerScreen(this, pkg, label) { closeOverlay() }
+        showOverlay(screen, secure = false)
+    }
+
     private fun showOverlay(v: View, secure: Boolean) {
         closeOverlay()
         if (secure) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -394,6 +400,7 @@ class LauncherActivity : Activity(), PluginUi {
     }
 
     private fun closeOverlay() {
+        (overlay as? PlayerScreen)?.release()
         overlay?.let { root.removeView(it) }
         overlay = null
         window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
