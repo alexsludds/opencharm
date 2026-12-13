@@ -197,6 +197,8 @@ class LauncherActivity : Activity(), PluginUi {
     /** The talk button. Which key the crown sends varies by watch, so it is set in settings; by default any key but volume. */
     private fun isTalkKey(keyCode: Int): Boolean {
         if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) return false
+        // The LOKMAT reports its removable camera as keys: F1 when it's pulled out, F8 when it goes back.
+        if (keyCode in CAMERA_SWITCH_KEYS) return false
         val k = app.settings.talkKey
         return k == Settings.ANY_KEY || k == keyCode
     }
@@ -212,6 +214,7 @@ class LauncherActivity : Activity(), PluginUi {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val k = event.keyCode
         if (k == KeyEvent.KEYCODE_VOLUME_UP || k == KeyEvent.KEYCODE_VOLUME_DOWN) return super.dispatchKeyEvent(event)
+        if (k in CAMERA_SWITCH_KEYS) { Log.i("Keys", "${event.action} ${KeyEvent.keyCodeToString(k)}: camera switch, ignored"); return true }
         val verdict = when (event.action) {
             KeyEvent.ACTION_DOWN -> heldKey.down(k, event.repeatCount)
             KeyEvent.ACTION_UP -> heldKey.up(k)
@@ -448,6 +451,8 @@ class LauncherActivity : Activity(), PluginUi {
             return true
         }
         private const val TAILSCALE = "com.tailscale.ipn"
+        /** Found in the LOKMAT firmware's PhoneWindowManager (the "hall.switch.camera" cases). */
+        val CAMERA_SWITCH_KEYS = setOf(KeyEvent.KEYCODE_F1, KeyEvent.KEYCODE_F8)
         const val CHARGING_ANIMATION = "com.hsc.action.CHARING" // the firmware's spelling
         val VOLUME_SLIDER_MS = longArrayOf(1_010, 1_040, 1_080, 1_140, 1_250, 1_500)
         const val HOLD_MS = 300L      // a press held this long is a squeeze
