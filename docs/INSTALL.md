@@ -35,19 +35,25 @@ remove that account again before step 2.
 On other watches, the usual way is Settings > About > tap **Build number** 7 times, then
 Settings > Developer options > **USB debugging**.
 
-## 2. Run the setup script
+## 2. Open the setup window
 
 Press the watch firmly onto the cradle and plug the cradle **straight into the Mac**, not
 through a hub. Then paste this into Terminal:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/alexsludds/opencharm/main/tools/setup.sh | bash
+curl -fsSL https://raw.githubusercontent.com/alexsludds/opencharm/main/tools/setup_gui.py | python3 -
 ```
 
-It first asks for your Wi-Fi name, Wi-Fi password and Muse SDK token. The password and token
-stay hidden as you type or paste. They go straight to the watch over USB and nowhere else.
-Networks that also ask for a username aren't supported: press Enter to skip, and join on the
-watch.
+A page opens in your browser. Pick your Wi-Fi from the networks the watch can see, paste the
+Wi-Fi password and Muse SDK token, and press **Set up the watch**. What you type goes straight
+to the watch over USB; it isn't saved or sent anywhere else. Networks that also ask for a
+username aren't supported: join those on the watch.
+
+Prefer Terminal? This does the same and asks for the details there:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/alexsludds/opencharm/main/tools/setup.sh | bash
+```
 
 Tap **Allow** if the watch asks about USB debugging. The script then installs Kip, makes it
 device owner and the home screen, joins Wi-Fi, installs Tailscale, saves the token and opens
@@ -58,14 +64,14 @@ still stops, press the watch down and run it again; finished steps are skipped.
 
 ## 3. Pair with Muse
 
-When the script says the watch is ready, in the Muse app:
+When the setup window says so, in the Muse app:
 
 1. Go to **Settings > Devices > Developer mode > Allow community devices**.
 2. Add a device and pick `MuseGadgetXXXXXX`.
 3. At the Wi-Fi step, pick the network the watch is on. If it asks for a password, Kip
    ignores what you enter.
 
-The script finishes by itself once the watch is paired. To pair again later, open
+Setup finishes by itself once the watch is paired. To pair again later, open
 **Pairing and accounts > Muse and TP-Link** on the watch.
 
 ## 4. Sign in to Tailscale (optional)
@@ -83,7 +89,7 @@ below, so the same address works at home and away.
 | --- | --- |
 | The Mac doesn't see the watch | Reseat it, plug the cradle straight into the Mac, and check `adb devices`. If macOS sees a "Spreadtrum Phone" but adb lists nothing, USB debugging is still off. |
 | `unauthorized` in `adb devices` | Tap **Allow** on the watch. |
-| "The gadget doesn't have an SDK token" | Run the setup script again and paste the token when it asks. |
+| "The gadget doesn't have an SDK token" | Open the setup window again and paste the token. |
 | Muse offers a network called "Cellular" and crashes | Kip is older than build 7. Update it under **Updates** in the panel. |
 | Setup stops before device owner | Remove every account in Settings > Accounts and run the script again. |
 

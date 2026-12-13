@@ -37,10 +37,18 @@ kip()  { local i out; for i in 1 2 3 4 5; do online
 sh_()  { online; adb shell "$@" | tr -d '\r'; }
 
 bold "Your details (press Enter to skip one that's already set)"
-WIFI_NAME=""; WIFI_PASS=""; TOKEN=""
-read -r -p "  Wi-Fi name: " WIFI_NAME </dev/tty || true
-[ -z "$WIFI_NAME" ] || WIFI_PASS="$(secret "Wi-Fi password (hidden; Enter if it has none)")"
-TOKEN="$(secret "Muse SDK token from gadgets.muse.ai (hidden)" | tr -d '[:space:]')"
+WIFI_NAME=""; WIFI_PASS=""; TOKEN=""; TP_USER=""; TP_PASS=""
+if [ -n "${SETUP_FD:-}" ]; then # from setup_gui.py, through a pipe
+  IFS= read -r WIFI_NAME <&"$SETUP_FD"; IFS= read -r WIFI_PASS <&"$SETUP_FD"; IFS= read -r TOKEN <&"$SETUP_FD"
+  IFS= read -r TP_USER <&"$SETUP_FD"; IFS= read -r TP_PASS <&"$SETUP_FD"
+  eval "exec $SETUP_FD<&-"
+  ok "Received from the setup window"
+else
+  read -r -p "  Wi-Fi name: " WIFI_NAME </dev/tty || true
+  [ -z "$WIFI_NAME" ] || WIFI_PASS="$(secret "Wi-Fi password (hidden; Enter if it has none)")"
+  TOKEN="$(secret "Muse SDK token from gadgets.muse.ai (hidden)")"
+fi
+TOKEN="$(printf '%s' "$TOKEN" | tr -d '[:space:]')"
 
 bold "1/8  adb"
 if ! command -v adb >/dev/null; then
@@ -97,6 +105,7 @@ install_apk() {
 if ! install_apk; then
   if grep -q INSTALL_FAILED_UPDATE_INCOMPATIBLE "$WORK/install.log"; then
     warn "An older copy signed with a different key is installed."
+    [ -z "${SETUP_FD:-}" ] || die "Run tools/setup.sh in Terminal, which asks before removing it."
     ask "Uninstall it (its settings are lost) and continue?"
     adb shell dpm remove-active-admin "$PKG/.AdminReceiver" >/dev/null 2>&1 || true
     adb uninstall "$PKG" >/dev/null
@@ -150,6 +159,7 @@ while [ -n "$WIFI_NAME" ]; do
   fi
   [ "$up" = no ] || { ok "On Wi-Fi"; break; }
   tries=$((tries+1)); warn "The watch couldn't join \"$WIFI_NAME\" ($GOT)."
+  [ -z "${SETUP_FD:-}" ] || die "Check the Wi-Fi password, go back and try again."
   [ "$tries" -lt 3 ] || { warn "Join it on the watch instead: swipe up on Kip > Pairing and accounts > Wi-Fi."; break; }
   read -r -p "  Wi-Fi name: " WIFI_NAME </dev/tty || true
   [ -z "$WIFI_NAME" ] || WIFI_PASS="$(secret "Wi-Fi password (hidden)")"
@@ -163,6 +173,10 @@ bold "8/8  Muse"
 if [ -n "$TOKEN" ]; then
   GOT="$(kip token --arg "$(b64 "$TOKEN")")"; TOKEN=""
   if [ "$GOT" = ok ]; then ok "SDK token saved on the watch"; else die "The watch didn't save the token ($GOT). Run this again."; fi
+fi
+if [ -n "$TP_USER" ]; then
+  if [ "$(kip tplink --arg "$(b64 "$TP_USER"):$(b64 "$TP_PASS")")" = ok ]; then ok "TP-Link login saved on the watch"; else warn "The TP-Link login wasn't saved"; fi
+  TP_PASS=""
 fi
 STATE="$(kip status)"
 case "$STATE" in

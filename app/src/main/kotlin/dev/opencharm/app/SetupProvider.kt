@@ -10,7 +10,11 @@ import android.net.Uri
 import android.net.wifi.WifiConfiguration
 import android.net.wifi.WifiManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import java.util.Base64
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * Lets tools/setup.sh finish setup over USB, so nobody types on the watch:
@@ -26,10 +30,14 @@ class SetupProvider : ContentProvider() {
     override fun call(method: String, arg: String?, extras: Bundle?): Bundle {
         context!!.enforceCallingOrSelfPermission(Manifest.permission.DUMP, "setup is for adb only")
         val app = context!!.applicationContext as CharmApp
-        val result = try {
+        // Android opens providers before Application.onCreate, so a call that starts Kip can beat it.
+        val ready = CountDownLatch(1)
+        Handler(Looper.getMainLooper()).post { ready.countDown() }
+        val result = if (!ready.await(20, TimeUnit.SECONDS)) "not ready" else try {
             when (method) {
                 "wifi" -> { val (ssid, pass) = arg!!.split(":").map(::decode); joinWifi(app, ssid, pass) }
                 "token" -> { app.muse.sdkToken = decode(arg!!); if (app.muse.sdkToken == decode(arg).trim()) "ok" else "not saved" }
+                "tplink" -> { val (user, pass) = arg!!.split(":").map(::decode); app.lights.saveLogin(user, pass); "ok" }
                 "pair" -> {
                     app.startActivity(Intent(app, SettingsActivity::class.java).putExtra(SettingsActivity.PAIR, true)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))

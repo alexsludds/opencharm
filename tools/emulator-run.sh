@@ -36,6 +36,7 @@ python3 tools/telemetry_report.py "$OUT/telemetry" || true
 # it, and Android then starts it in the background, where startService is refused.
 SETUP="content call --uri content://dev.opencharm.setup --method"
 SETUP_OK=yes
+adb shell am force-stop dev.opencharm.app # the first call must work while Kip is still starting
 setup() { local want="$1" out; shift; out="$(adb shell "$SETUP $*" 2>&1)"; echo "setup $1: $out"; case "$out" in *"$want"*) ;; *) SETUP_OK=no ;; esac; }
 setup "result=ok" token --arg "$(printf 'Test-Token_AbC' | base64)"
 setup "result=ok" wifi --arg "$(printf 'No Such Net' | base64):$(printf 'password1' | base64)"
