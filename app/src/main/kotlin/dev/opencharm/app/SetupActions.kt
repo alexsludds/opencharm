@@ -55,6 +55,12 @@ object SetupActions {
                 }
                 if (!done.await(5, java.util.concurrent.TimeUnit.SECONDS)) "busy" else err?.let { "failed ${it.javaClass.simpleName}" } ?: "ok"
             }
+            // Signs Kip in to a Jellyfin server: "url:user:password", each base64. Kip keeps only the token it gets back.
+            // With no argument, signs out. Over the network, so never on the main thread (setup calls aren't).
+            "jellyfin" -> if (arg.isNullOrEmpty()) { app.sources.signOutJellyfin(); "ok" } else {
+                val (url, user, pass) = arg.split(":").map(::decode)
+                app.sources.signInJellyfin(url, user, pass)
+            }
             else -> "unknown method"
         }
     }

@@ -62,6 +62,11 @@ class MediaTiles(private val activity: LauncherActivity) : FrameLayout(activity)
         removeAllViews()
         val tiles = ArrayList<Triple<String, android.graphics.drawable.Drawable?, () -> Unit>>()
         for (kind in Media.Kind.values()) {
+            // Music signed in to Kip plays in Kip's own screens.
+            if (kind == Media.Kind.MUSIC && app.sources.jellyfin != null) {
+                tiles.add(Triple(kind.label, (app.media.player(kind)?.let { try { context.packageManager.getApplicationIcon(it) } catch (_: Exception) { null } }
+                    ?: context.getDrawable(android.R.drawable.ic_media_play))) { close(); activity.showLibrary() }); continue
+            }
             val pkg = app.media.player(kind) ?: continue
             val icon = try { context.packageManager.getApplicationIcon(pkg) } catch (_: Exception) { null }
             tiles.add(Triple(kind.label, icon) { close(); activity.showPlayer(pkg, kind.label) })

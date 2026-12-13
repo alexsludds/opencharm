@@ -66,6 +66,7 @@ dependencies {
     implementation(project(":kasa"))
     implementation(project(":otp"))
     implementation(project(":intents"))
+    implementation(project(":library"))
     implementation("com.google.crypto.tink:tink-android:1.24.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")

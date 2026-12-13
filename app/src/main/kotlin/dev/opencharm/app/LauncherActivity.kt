@@ -239,7 +239,7 @@ class LauncherActivity : Activity(), PluginUi {
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (overlay != null && keyCode != KeyEvent.KEYCODE_VOLUME_UP && keyCode != KeyEvent.KEYCODE_VOLUME_DOWN) {
-            if (event.repeatCount == 0) closeOverlay()
+            if (event.repeatCount == 0 && (overlay as? LibraryScreen)?.back() != true) closeOverlay()
             keyClaimed = true
             return true
         }
@@ -399,7 +399,7 @@ class LauncherActivity : Activity(), PluginUi {
         }
     }
 
-    override fun onBackPressed() { if (overlay != null) closeOverlay() else if (tiles.isOpen) tiles.close() else if (panel.isOpen) panel.back() }
+    override fun onBackPressed() { if (overlay != null) { if ((overlay as? LibraryScreen)?.back() != true) closeOverlay() } else if (tiles.isOpen) tiles.close() else if (panel.isOpen) panel.back() }
 
     // ---------------------------------------------------------------- PluginUi
 
@@ -411,6 +411,9 @@ class LauncherActivity : Activity(), PluginUi {
         showOverlay(screen, secure = false)
     }
 
+    /** Kip's own music library and player (Jellyfin). */
+    fun showLibrary() = showOverlay(LibraryScreen(this) { closeOverlay() }, secure = false)
+
     private fun showOverlay(v: View, secure: Boolean) {
         closeOverlay()
         if (secure) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -420,6 +423,7 @@ class LauncherActivity : Activity(), PluginUi {
 
     private fun closeOverlay() {
         (overlay as? PlayerScreen)?.release()
+        (overlay as? LibraryScreen)?.release()
         overlay?.let { root.removeView(it) }
         overlay = null
         window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
