@@ -21,9 +21,12 @@ class KipView(context: Context) : View(context) {
     /** Pre-rendered 3D Kip; states it doesn't cover fall back to the 2D rig. */
     private val kip3d = Kip3D(context.assets)
     private val dst = RectF()
-    private val clockFmt = SimpleDateFormat("h:mm", Locale.getDefault())
+    private val clockFmt = SimpleDateFormat("h:mm a", Locale.US)
     @Volatile var status: String? = null
     @Volatile var subtitle: String = ""
+    /** 0..1, or null until Android reports it. */
+    @Volatile var battery: Double? = null
+    @Volatile var charging = false
     var running = true
         set(v) { field = v; if (v) invalidate() else { lastFrameNs = 0L; Telemetry.on("anim", false) } }
 
@@ -49,7 +52,8 @@ class KipView(context: Context) : View(context) {
         val use3d = kip3d.covers(id)
         // The 2D renderer leaves the canvas scaled to its 200-unit space; undo that before the 3D frame.
         canvas.save()
-        renderer.frame(AndroidSurface(canvas), size, now(), status, subtitle, clockFmt.format(Date()), character = !use3d)
+        renderer.frame(AndroidSurface(canvas), size, now(), status, subtitle, clockFmt.format(Date()), character = !use3d,
+            battery = battery, charging = charging)
         canvas.restore()
         if (use3d) {
             // Same box the 2D Kip occupies: between the clock and the status line.

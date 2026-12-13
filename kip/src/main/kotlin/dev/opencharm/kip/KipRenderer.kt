@@ -7,6 +7,11 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
+// The top line: the clock and battery, in the 200-unit space.
+private const val CLOCK_Y = 22.0
+private const val BAT_W = 21.0
+private const val BAT_H = 10.4
+
 /**
  * Draws Kip and the watch face, one frame at a time. Keeps the antenna
  * spring and the 0.38 s blend between states. Not thread safe: call from
@@ -33,10 +38,11 @@ class KipRenderer {
     /**
      * Draws one frame onto a [size]-pixel square. [now] is seconds on any
      * monotonic clock. [status] replaces the state's own line; [sub] is the
-     * small line under it (the backend's name); [clock] is the time text. With [character]
+     * small line under it (the backend's name); [clock] is the time text, such as "8:36 PM"; [battery] is 0..1. With [character]
      * false only the face is drawn (ring, clock, status), for the pre-rendered 3D Kip.
      */
-    fun frame(surface: Surface, size: Double, now: Double, status: String?, sub: String, clock: String?, reduceMotion: Boolean = false, character: Boolean = true) {
+    fun frame(surface: Surface, size: Double, now: Double, status: String?, sub: String, clock: String?, reduceMotion: Boolean = false, character: Boolean = true,
+              battery: Double? = null, charging: Boolean = false) {
         val C = Ctx(surface); val d = Painter(C)
         val dt = if (lastNow.isNaN()) 1 / 60.0 else cl(now - lastNow, 1 / 240.0, 1 / 20.0)
         lastNow = now
@@ -62,7 +68,7 @@ class KipRenderer {
         st.ring(t)?.let { r ->
             C.beginPath(); C.arc(100.0, 100.0, 94.0, -PI / 2, -PI / 2 + TAU * cl(r, 0.0, 1.0)); C.stroke(P.glow, 3.0)
         }
-        if (!dim && clock != null) d.txt(clock, 100.0, 22.0, 9.0, Css.c("#cfcfcf"), 700)
+        if (!dim && clock != null) topLine(C, d, clock, battery, charging)
         C.alpha = A
         if (character) {
             drawKip(d, P, t, st, dt, dim)
@@ -73,6 +79,30 @@ class KipRenderer {
             d.txt(status ?: st.status(t), 100.0, 177.0, 8.5, Css.c("#e9e9e9"), 700)
             if (sub.isNotEmpty()) d.txt(sub, 100.0, 187.0, 6.5, Css.c("#7d8188"), 600)
         }
+    }
+
+    /** The time, a smaller AM or PM to its right, then a battery with the percentage inside, centred as one line. */
+    private fun topLine(C: Ctx, d: Painter, clock: String, battery: Double?, charging: Boolean) {
+        val time = clock.substringBefore(' '); val half = clock.substringAfter(' ', "")
+        // Surface can't measure text, so these are the bold sans digit and letter widths.
+        val timeW = time.sumOf { if (it.isDigit()) .575 else .28 } * 9
+        val halfW = if (half.isEmpty()) 0.0 else 2 + half.length * .76 * 6.5
+        val batW = if (battery == null) 0.0 else 5 + BAT_W + 2
+        var x = 100 - (timeW + halfW + batW) / 2
+        d.txt(time, x + timeW / 2, CLOCK_Y, 9.0, Css.c("#cfcfcf"), 700); x += timeW
+        if (half.isNotEmpty()) d.txt(half, x + 2 + (halfW - 2) / 2, CLOCK_Y + .9, 6.5, Css.c("#9aa0a8"), 700)
+        x += halfW
+        if (battery == null) return
+        x += 5
+        val level = cl(battery, 0.0, 1.0); val top = CLOCK_Y - BAT_H / 2
+        C.beginPath(); C.roundRect(x + BAT_W + .6, CLOCK_Y - 1.8, 1.4, 3.6, .7); C.fill(Css.c("#8a9099"))
+        C.beginPath(); C.roundRect(x, top, BAT_W, BAT_H, 3.0); C.fill(Css.c("#24272b"))
+        C.save()
+        C.beginPath(); C.roundRect(x, top, BAT_W, BAT_H, 3.0); C.clip()
+        C.fillRect(x, top, BAT_W * level, BAT_H, Fill.Solid(Css.c(if (charging) "#23803f" else if (level < .15) "#b3362c" else "#5b626b")))
+        C.restore()
+        C.beginPath(); C.roundRect(x, top, BAT_W, BAT_H, 3.0); C.stroke(Css.c("#8a9099"), .8)
+        d.txt("${Math.round(level * 100)}", x + BAT_W / 2, CLOCK_Y, 7.4, Css.c("#ffffff"), 700)
     }
 
     private fun drawArm(d: Painter, right: Boolean, J: Joints) {

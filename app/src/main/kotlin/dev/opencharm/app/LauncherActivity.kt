@@ -330,7 +330,9 @@ class LauncherActivity : Activity(), PluginUi {
     private val battery = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             val level = i.getIntExtra(BatteryManager.EXTRA_LEVEL, 100).toDouble() / i.getIntExtra(BatteryManager.EXTRA_SCALE, 100)
-            app.director.setBattery(level, i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0)
+            val plugged = i.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) != 0
+            kip.battery = level; kip.charging = plugged
+            app.director.setBattery(level, plugged)
         }
     }
 
