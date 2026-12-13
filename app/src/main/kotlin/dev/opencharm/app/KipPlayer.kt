@@ -81,6 +81,91 @@ class KipPlayer(private val context: Context) {
     fun unlisten(l: () -> Unit) { listeners.remove(l) }
 
     /** Replaces the queue and plays from [start]. */
+    /** How fast to play [Track]s like this one (podcasts and books keep their own speed). */
+    var speedFor: (Track) -> Float = { 1f }
+    val speed: Float get() = current?.let(speedFor) ?: 1f
+
+    /** Plays at the current track's speed; call after changing it. Only while playing: on a paused MediaPlayer it would start playback. */
+    fun applySpeed() {
+        val p = mp ?: return
+        if (!prepared || !p.isPlaying) return
+        try { p.playbackParams = p.playbackParams.setSpeed(speed) } catch (e: Exception) { Log.w("KipPlayer", "speed: ${e.javaClass.simpleName}") }
+        publish()
+    }
+
+    /**
+     * Skip silence: MediaPlayer can't drop audio, so Kip listens to its own output (a Visualizer on
+     * the player's audio session) and races through quiet stretches at [SILENCE_SPEED].
+     */
+    var skipSilenceFor: (Track) -> Boolean = { false }
+    private var visualizer: android.media.audiofx.Visualizer? = null
+    private var quietSince = 0L
+    private var racing = false
+    private val silenceWatch = object : Runnable {
+        override fun run() {
+            val v = visualizer ?: return
+            val p = mp
+            if (p == null || !prepared || !p.isPlaying) { main.postDelayed(this, 300); return }
+            val m = android.media.audiofx.Visualizer.MeasurementPeakRms()
+            val quiet = try { v.getMeasurementPeakRms(m) == android.media.audiofx.Visualizer.SUCCESS && m.mRms < SILENCE_MB } catch (_: Exception) { false }
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (quiet) { if (quietSince == 0L) quietSince = now } else quietSince = 0
+            val race = quiet && now - quietSince > 350
+            if (race != racing) {
+                racing = race
+                try { p.playbackParams = p.playbackParams.setSpeed(if (race) maxOf(SILENCE_SPEED, speed) else speed) } catch (_: Exception) {}
+            }
+            if (racing) silenceSavedMs += (80 * (1 - speed / SILENCE_SPEED)).toLong().coerceAtLeast(0)
+            main.postDelayed(this, 80)
+        }
+    }
+    /** Roughly how much listening time skip-silence has saved, for the player to show. */
+    var silenceSavedMs = 0L; private set
+
+    private fun watchSilence() {
+        stopSilence()
+        val t = current ?: return
+        val p = mp ?: return
+        if (!skipSilenceFor(t)) return
+        try {
+            visualizer = android.media.audiofx.Visualizer(p.audioSessionId).apply {
+                measurementMode = android.media.audiofx.Visualizer.MEASUREMENT_MODE_PEAK_RMS
+                scalingMode = android.media.audiofx.Visualizer.SCALING_MODE_AS_PLAYED
+                enabled = true
+            }
+            main.post(silenceWatch)
+        } catch (e: Exception) { Log.w("KipPlayer", "skip silence: ${e.javaClass.simpleName}") }
+    }
+
+    private fun stopSilence() {
+        main.removeCallbacks(silenceWatch)
+        racing = false; quietSince = 0
+        visualizer?.let { try { it.enabled = false; it.release() } catch (_: Exception) {} }
+        visualizer = null
+    }
+
+    /** Turns skip-silence on or off for what's playing now. */
+    fun refreshSilence() { if (current != null && skipSilenceFor(current!!)) { if (visualizer == null) watchSilence() } else { stopSilence(); applySpeed() } }
+
+    /** Sleep timer: pause at this time (elapsedRealtime), or at the end of the current track. */
+    var sleepAt = 0L; private set
+    var sleepAtEnd = false; private set
+    fun sleepIn(minutes: Int) { sleepAt = if (minutes > 0) android.os.SystemClock.elapsedRealtime() + minutes * 60_000L else 0; sleepAtEnd = false; main.removeCallbacks(sleeper); if (sleepAt > 0) main.post(sleeper); publish() }
+    fun sleepAfterThis() { sleepAt = 0; sleepAtEnd = true; main.removeCallbacks(sleeper); publish() }
+    fun sleepOff() = sleepIn(0)
+    val sleepLeftMs: Long get() = if (sleepAt > 0) (sleepAt - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(0) else 0
+    private val sleeper = object : Runnable {
+        override fun run() {
+            if (sleepAt == 0L) return
+            val left = sleepLeftMs
+            when {
+                left <= 0 -> { mp?.setVolume(1f, 1f); sleepAt = 0; pause() }
+                left < FADE_MS -> { val v = left.toFloat() / FADE_MS; mp?.setVolume(v, v); main.postDelayed(this, 250) }
+                else -> main.postDelayed(this, minOf(left - FADE_MS + 50, 30_000L))
+            }
+        }
+    }
+
     /** Called as playback starts, e.g. to bring the earbuds over. */
     var beforePlay: () -> Unit = {}
 
@@ -102,7 +187,7 @@ class KipPlayer(private val context: Context) {
         val p = mp
         if (p == null) { if (current != null) load(index, true); return }
         wantPlay = true
-        if (prepared && !p.isPlaying && takeFocus()) { p.start(); current?.let { onProgress(it, positionMs, false) } }
+        if (prepared && !p.isPlaying && takeFocus()) { p.setVolume(1f, 1f); p.start(); applySpeed(); current?.let { onProgress(it, positionMs, false) } }
         publish()
     }
 
@@ -143,13 +228,15 @@ class KipPlayer(private val context: Context) {
             if (mp !== it) return@setOnPreparedListener
             prepared = true
             if (t.startMs > 0) it.seekTo(t.startMs.toInt())
-            if (wantPlay && takeFocus()) { it.start(); onProgress(t, positionMs, false) }
+            if (wantPlay && takeFocus()) { it.start(); applySpeed(); onProgress(t, positionMs, false) }
+            watchSilence()
             publish()
         }
         p.setOnCompletionListener {
             if (mp !== it) return@setOnCompletionListener
             onProgress(t, durationMs, true)
-            if (index + 1 < queue.size) load(index + 1, true) else { wantPlay = false; it.seekTo(0); publish() }
+            if (sleepAtEnd) { sleepAtEnd = false; wantPlay = false; publish() }
+            else if (index + 1 < queue.size) load(index + 1, true) else { wantPlay = false; it.seekTo(0); publish() }
         }
         p.setOnErrorListener { it, what, extra ->
             if (mp !== it) return@setOnErrorListener true
@@ -165,6 +252,7 @@ class KipPlayer(private val context: Context) {
     }
 
     private fun release() {
+        stopSilence()
         prepared = false
         mp?.let { try { it.reset(); it.release() } catch (_: Exception) {} }
         mp = null
@@ -199,7 +287,15 @@ class KipPlayer(private val context: Context) {
             .setActions(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or
                 PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS or PlaybackState.ACTION_SEEK_TO or
                 PlaybackState.ACTION_FAST_FORWARD or PlaybackState.ACTION_REWIND)
-            .setState(state, positionMs, if (isPlaying) 1f else 0f).build())
+            .setState(state, positionMs, if (isPlaying) speed else 0f).build())
         listeners.toList().forEach { it() }
+    }
+
+    companion object {
+        private const val FADE_MS = 8_000L
+        private const val SILENCE_SPEED = 3f
+        /** Below this peak-RMS level (millibels) counts as silence. */
+        private const val SILENCE_MB = -4500
+        val SPEEDS = floatArrayOf(.8f, 1f, 1.2f, 1.5f, 1.8f, 2f, 2.5f)
     }
 }

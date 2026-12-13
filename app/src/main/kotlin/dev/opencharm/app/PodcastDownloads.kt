@@ -44,7 +44,28 @@ class PodcastDownloads(private val context: Context) {
 
     fun downloaded(): List<String> = dir.listFiles().orEmpty().filter { it.name.endsWith(".mp3") }.map { it.name.removeSuffix(".mp3") }
 
-    fun delete(episode: String) { File(dir, "$episode.mp3").delete(); setManual(episode, false) }
+    fun delete(episode: String) { File(dir, "$episode.mp3").delete(); setManual(episode, false); prefs.edit().remove("meta.$episode").apply() }
+
+    /** Also downloads the first few episodes of your Up Next, as the phone app can. */
+    var upNext: Boolean
+        get() = prefs.getBoolean("upNext", false)
+        set(v) { prefs.edit().putBoolean("upNext", v).apply() }
+
+    /** What's on the watch, with titles, readable without a connection. Newest first. */
+    fun onWatch(): List<PocketCasts.Episode> = downloaded().mapNotNull { id ->
+        try {
+            val o = org.json.JSONObject(prefs.getString("meta.$id", null) ?: return@mapNotNull null)
+            PocketCasts.Episode(id, o.getString("podcast"), o.getString("title"), o.optString("show").ifEmpty { null }, o.getString("url"),
+                o.optLong("duration"), o.optLong("played"), o.optInt("status", PocketCasts.UNPLAYED), o.optString("published").ifEmpty { null })
+        } catch (_: Exception) { null }
+    }.sortedByDescending { it.published ?: "" }
+
+    private fun saveMeta(e: PocketCasts.Episode) {
+        prefs.edit().putString("meta.${e.uuid}", org.json.JSONObject().put("podcast", e.podcast).put("title", e.title).put("show", e.showTitle ?: "")
+            .put("url", e.url).put("duration", e.durationMs).put("played", e.playedMs).put("status", e.status).put("published", e.published ?: "").toString()).apply()
+    }
+
+    fun deleteAll() { downloaded().forEach(::delete) }
 
     /** Episodes you downloaded by hand: kept until played or removed, whatever the auto-download settings. */
     fun manual(): Set<String> = prefs.getStringSet("manual", emptySet())!!.toSet()
@@ -53,7 +74,7 @@ class PodcastDownloads(private val context: Context) {
     /** Downloads one episode now. Blocks; run it off the main thread. */
     fun download(e: PocketCasts.Episode): Boolean {
         setManual(e.uuid, true)
-        return file(e.uuid) != null || fetch(e)
+        return (file(e.uuid) != null || fetch(e)).also { if (it) saveMeta(e) }
     }
 
     fun usedMb(): Long = dir.listFiles().orEmpty().sumOf { it.length() } / 1_000_000
@@ -78,10 +99,11 @@ class PodcastDownloads(private val context: Context) {
                 try { pc.episodes(show, 15).filter { !it.played }.take(keep).forEach { wanted[it.uuid] = it } }
                 catch (e: Exception) { Log.w("Podcasts", "episodes $show: ${e.javaClass.simpleName}") }
             }
+            if (upNext) try { pc.upNext().take(UP_NEXT).forEach { wanted[it.uuid] = it } } catch (e: Exception) { Log.w("Podcasts", "up next: ${e.javaClass.simpleName}") }
             var got = 0; var failed = 0
             for (e in wanted.values) {
-                if (file(e.uuid) != null) continue
-                if (fetch(e)) got++ else failed++
+                if (file(e.uuid) != null) { saveMeta(e); continue }
+                if (fetch(e)) { got++; saveMeta(e) } else failed++
             }
             // Played, or pushed out by newer ones: free the space.
             var dropped = 0
@@ -107,4 +129,6 @@ class PodcastDownloads(private val context: Context) {
             Log.w("Podcasts", "download ${e.uuid}: ${ex.javaClass.simpleName}"); part.delete(); false
         }
     }
+
+    companion object { const val UP_NEXT = 5 }
 }
