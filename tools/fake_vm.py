@@ -9,9 +9,11 @@ Writes its port to PORT_FILE, serves one session, then writes a JSON report
 of what it saw to REPORT_FILE and exits.
 """
 import asyncio
+import base64
 import json
 import struct
 import sys
+import uuid
 from pathlib import Path
 
 sdk = Path(sys.argv[1]).resolve()
@@ -24,6 +26,13 @@ from musegadget.noise.framing import NoiseFrameDecoder
 
 TOKEN = "vm-token-123"
 report = {"errors": [], "requests": [], "register": None, "invoke_result": None, "chat_message": None}
+
+
+def is_uuid(value):
+    try:
+        return str(uuid.UUID(value)) == value.lower()
+    except (ValueError, TypeError, AttributeError):
+        return False
 
 
 def msg(obj):
@@ -53,6 +62,8 @@ async def session(ws):
         control_id = None
         control_buf = b""
         subscribe_id = None
+        chats = {""}  # the main chat always exists
+        uploads = {}
         sub_ready = asyncio.Event()
         done = asyncio.Event()
 
@@ -84,10 +95,15 @@ async def session(ws):
                 elif val.path == "/api/gadget/me":
                     await out(ServiceFrame.response(sid, ApplicationResponse(
                         200, [], json.dumps({"result": {"muse_name": "Testy"}}).encode(), True)))
+                elif val.path == "/chat/subscribe" and (json.loads(val.body or b"{}").get("session_id") or "") not in chats:
+                    # Like Muse: a side chat doesn't exist until its first message.
+                    await out(ServiceFrame.response(sid, ApplicationResponse(404, [], b"", True)))
                 elif val.path == "/chat/subscribe":
                     subscribe_id = sid
                     await out(ServiceFrame.response(sid, ApplicationResponse(200, [], b"", False)))
                     sub_ready.set()
+                elif val.path == "/chat/stream" and not val.end_body:
+                    uploads[sid] = b""  # a voice note: its body follows in chunks
                 elif val.path == "/chat/stream":
                     report["chat_message"] = json.loads(val.body)
                     await out(ServiceFrame.response(sid, ApplicationResponse(
@@ -115,6 +131,17 @@ async def session(ws):
                         break
                     m = json.loads(control_buf[4:4 + n]); control_buf = control_buf[4 + n:]
                     await handle_control(m)
+            elif kind == "body_chunk" and sid in uploads:
+                uploads[sid] += val.data
+                if val.end_body:
+                    note = json.loads(uploads.pop(sid))
+                    report["voice_note"] = {k: v for k, v in note.items() if k != "items"}
+                    report["voice_bytes"] = len(base64.b64decode(note["items"][0]["data_base64"]))
+                    good = is_uuid(note.get("session_id"))
+                    if good:
+                        chats.add(note["session_id"])
+                    await out(ServiceFrame.response(sid, ApplicationResponse(
+                        200 if good else 400, [], json.dumps({"result": {"message_id": "u2"}}).encode() if good else b"", True)))
             elif kind == "reset":
                 report["requests"].append({"reset": sid, "reason": val.reason})
                 if sid == subscribe_id:
