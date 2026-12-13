@@ -58,6 +58,7 @@ class LauncherActivity : Activity(), PluginUi {
         kip = KipView(this)
         sosCover = SosCover(this, kip)
         app.media.opener = { openOutside(it) }
+        live = java.lang.ref.WeakReference(this)
         panel = Panel(this)
         root = android.widget.FrameLayout(this).apply {
             setBackgroundColor(android.graphics.Color.BLACK)
@@ -425,8 +426,15 @@ class LauncherActivity : Activity(), PluginUi {
         afterStorage = null
     }
 
-    private companion object {
-        const val TAILSCALE = "com.tailscale.ipn"
+    companion object {
+        @Volatile private var live: java.lang.ref.WeakReference<LauncherActivity>? = null
+        /** For setup (SetupProvider): opens a screen outside kiosk mode, such as Google sign-in. */
+        fun openFromSetup(intent: Intent): Boolean {
+            val a = live?.get()?.takeUnless { it.isFinishing || it.isDestroyed } ?: return false
+            a.runOnUiThread { a.openOutside(intent) }
+            return true
+        }
+        private const val TAILSCALE = "com.tailscale.ipn"
         const val CHARGING_ANIMATION = "com.hsc.action.CHARING" // the firmware's spelling
         val VOLUME_SLIDER_MS = longArrayOf(1_010, 1_040, 1_080, 1_140, 1_250, 1_500)
         const val HOLD_MS = 300L      // a press held this long is a squeeze

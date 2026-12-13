@@ -124,17 +124,21 @@ In settings, enter your TP-Link (Kasa) login once. At home the watch talks to th
 plugs and bulbs directly on Wi-Fi; away from home it goes through the Kasa cloud.
 Ask Muse "turn off the living room lights".
 
-## 6. Podcasts, music and audiobooks
+## 6. Add-ons: Google, podcasts, music and audiobooks
 
-Tick **Listening** in the setup window. Setup then installs three players from their
-official releases: **Jellify** for music from Jellyfin (GitHub), **AntennaPod** for
-podcasts (F-Droid, no account needed) and **Audiobookshelf** (GitHub).
+Tick what you want under **Add-ons** in the setup window: a **Google account** (needed for
+Play Store apps), **Pocket Casts** for podcasts, **Audiobookshelf** for audiobooks and
+**Jellify** for music from Jellyfin. Audiobookshelf and Jellify come from their official GitHub
+releases. Setup opens Google sign-in and Pocket Casts' Play Store page on the watch, and
+waits while you sign in and tap Install there.
 
-On the watch, swipe up on Kip and open **Listening**. Open each app from there and sign
-in to your server by its Tailscale name (for example `http://nas:8096`), then pair
-earbuds under **Earbuds**. When something is playing, Kip wears headphones and the
-button pauses and resumes. Ask Muse to play, skip, go back 30 seconds, or "open my
-audiobooks". Pocket Casts and Finamp also work if you install them yourself.
+To add more later, open the setup window again with the watch on its cradle, tick the
+add-ons and press **Install add-ons only**. Apps already on the watch show as installed.
+
+Then swipe up on Kip and open **Listening**. Open each app from there and sign in to your
+server by its Tailscale name (for example `http://nas:8096`), and pair earbuds under
+**Earbuds**. While something plays, Kip wears headphones and the button pauses and
+resumes. Ask Muse to play, skip, go back 30 seconds, or "open my audiobooks".
 
 ## 7. Signal and WhatsApp
 
