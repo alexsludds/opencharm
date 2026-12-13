@@ -93,6 +93,10 @@ class LauncherActivity : Activity(), PluginUi {
             dpm.addPersistentPreferredActivity(admin, IntentFilter(Intent.ACTION_MAIN).apply {
                 addCategory(Intent.CATEGORY_HOME); addCategory(Intent.CATEGORY_DEFAULT)
             }, ComponentName(this, LauncherActivity::class.java))
+            // Plugging in the charger makes the LOKMAT open its own charging animation. Kiosk mode blocks that and
+            // Android says "App is pinned". Kip takes the request instead, stays as it is, and nothing is blocked.
+            dpm.addPersistentPreferredActivity(admin, IntentFilter(CHARGING_ANIMATION).apply { addCategory(Intent.CATEGORY_DEFAULT) },
+                ComponentName(this, LauncherActivity::class.java))
         } catch (_: Exception) {}
         try { startLockTask() } catch (_: Exception) {}
     }
@@ -422,6 +426,7 @@ class LauncherActivity : Activity(), PluginUi {
 
     private companion object {
         const val TAILSCALE = "com.tailscale.ipn"
+        const val CHARGING_ANIMATION = "com.hsc.action.CHARING" // the firmware's spelling
         val VOLUME_SLIDER_MS = longArrayOf(1_010, 1_040, 1_080, 1_140, 1_250, 1_500)
         const val HOLD_MS = 300L      // a press held this long is a squeeze
         const val MIN_TALK_MS = 300L  // shorter than this can't hold a word
