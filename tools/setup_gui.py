@@ -31,8 +31,8 @@ PLUGINS = (
 )
 # id, name, what it is, package on the watch (None: a Google account). Ids match addons() in setup.sh.
 ADDONS = (
-    ("google", "Google account", "Sign in on the watch; needed for Play Store apps", None),
-    ("pocketcasts", "Pocket Casts", "Podcasts, from the Play Store", "au.com.shiftyjelly.pocketcasts"),
+    ("google", "Google account", "Sign in on the watch, for Play Store apps. Not needed for these add-ons", None),
+    ("pocketcasts", "Pocket Casts", "Podcasts, from its official GitHub releases", "au.com.shiftyjelly.pocketcasts"),
     ("audiobookshelf", "Audiobookshelf", "Audiobooks from your server", "com.audiobookshelf.app"),
     ("jellify", "Jellify", "Music from your Jellyfin server", "com.cosmonautical.jellify"),
 )
@@ -292,7 +292,6 @@ for(const[id,name,what]of A){const l=document.createElement("label"),c=document.
 const chosen=()=>{const c=A.map(a=>a[0]).filter(id=>abox(id).checked&&!abox(id).disabled);if($("jf_url").value.trim()&&!c.includes("jellify"))c.push("jellify");return c};
 function jf(){$("jf").hidden=!abox("jellify").checked}
 $("al_jellify").after($("jf"));abox("jellify").addEventListener("change",jf);
-abox("pocketcasts").addEventListener("change",()=>{if(abox("pocketcasts").checked&&!abox("google").disabled)abox("google").checked=true});
 for(const[id,name,what]of P){const l=document.createElement("label"),c=document.createElement("input"),s=document.createElement("span"),b=document.createElement("b"),t=document.createElement("small");
  l.className="pl";c.type="checkbox";c.id="p_"+id;c.checked=true;c.onchange=()=>{touched=true;lights()};b.textContent=name;t.textContent=what;s.append(b,t);l.append(c,s);$("plugins").append(l);if(id==="lights")$("plugins").append($("tplink"))}
 function lights(){$("tplink").hidden=!box("lights").checked}lights();

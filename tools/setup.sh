@@ -37,7 +37,7 @@ kip()  { local i out; for i in 1 2 3 4 5; do online
 sh_()  { online; adb shell "$@" | tr -d '\r'; }
 
 # Add-ons: optional apps, also installable later with ADDONS_ONLY=1 (the setup window's "Install add-ons").
-# google = sign in to a Google account on the watch (needed for Play Store add-ons).
+# google = sign in to a Google account on the watch (for Play Store apps; no add-on needs it).
 addons() {
   [ -n "$ADDONS" ] || return 0
   bold "Add-ons"
@@ -46,7 +46,7 @@ addons() {
   # Waits up to 15 minutes for something the user does on the watch.
   wait_for() { local i; for i in $(seq 1 180); do "$@" && return 0; sleep 5; done; return 1; }
   kip_open() { case "$(kip open --arg "$1")" in ok) return 0 ;; *) warn "Kip wasn't on screen. Press the watch's button to bring Kip back, then try again."; return 1 ;; esac; }
-  case ",$ADDONS," in *,google,*|*,pocketcasts,*)
+  case ",$ADDONS," in *,google,*)
     if has_google; then ok "Signed in to Google"
     elif kip_open google; then
       echo "  Sign in to your Google account on the watch now. Setup waits here."
@@ -63,14 +63,8 @@ addons() {
   }
   case ",$ADDONS," in *,jellify,*) get_apk com.cosmonautical.jellify "Jellify (music from Jellyfin)" "$(gh_apk Jellify-Music/App 'arm64-v8a-release\.apk$')" ;; esac
   case ",$ADDONS," in *,audiobookshelf,*) get_apk com.audiobookshelf.app "Audiobookshelf" "$(gh_apk advplyr/audiobookshelf-app '/app-release\.apk$')" ;; esac
-  case ",$ADDONS," in *,pocketcasts,*)
-    if have_app au.com.shiftyjelly.pocketcasts; then ok "Pocket Casts already installed"
-    elif ! has_google; then warn "Pocket Casts needs a Google account on the watch first"
-    elif kip_open store:au.com.shiftyjelly.pocketcasts; then
-      echo "  Tap Install on the watch's Play Store page. Setup waits here."
-      if wait_for have_app au.com.shiftyjelly.pocketcasts; then ok "Pocket Casts installed"; else warn "Pocket Casts isn't installed yet"; fi
-    fi ;;
-  esac
+  # Pocket Casts publishes its phone app on GitHub too, so it needs no Google account.
+  case ",$ADDONS," in *,pocketcasts,*) get_apk au.com.shiftyjelly.pocketcasts "Pocket Casts" "$(gh_apk Automattic/pocket-casts-android '/app-[0-9.]+\.apk$')" ;; esac
   case ",$ADDONS," in *,jellify,*) [ -z "$JF_URL" ] || jellify_login ;; esac
   JF_PASS=""
   echo "  Swipe left or right on Kip for your players. Sign in to any that still ask."
