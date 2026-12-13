@@ -94,6 +94,11 @@ class PlayerScreensTest {
         shot("p3-now-playing", 5000)
         scenario.onActivity { find(it)?.back() }
         shot("p4-mini-player", 1500)
+        scenario.onActivity { a ->
+            fun walk(v: android.view.View): android.view.View? = if (v.isLongClickable && v is android.widget.LinearLayout) v else (v as? android.view.ViewGroup)?.let { g -> (0 until g.childCount).firstNotNullOfOrNull { walk(g.getChildAt(it)) } }
+            walk(a.window.decorView)?.performLongClick()
+        }
+        shot("p5-episode-menu", 1500)
     }
 
     @Test fun audiobooks() {

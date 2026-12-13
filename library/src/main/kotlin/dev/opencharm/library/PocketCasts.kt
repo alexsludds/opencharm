@@ -144,6 +144,29 @@ class PocketCasts(private val http: Http, login: Login, private val saveLogin: (
         }.toString())
     }
 
+    /** Sets an episode's place and state on your account: [PLAYED], [UNPLAYED] (back to the start) or [IN_PROGRESS]. */
+    fun setStatus(e: Episode, positionMs: Long, status: Int) {
+        post("/sync/update_episode", buildJsonObject {
+            put("uuid", e.uuid); put("podcast", e.podcast)
+            put("position", positionMs / 1000); put("duration", e.durationMs / 1000); put("status", status)
+        }.toString())
+    }
+
+    /** Adds an episode to your Up Next, next ([UP_NEXT_NEXT]) or at the end ([UP_NEXT_LAST]); or takes it off ([UP_NEXT_REMOVE]). */
+    fun changeUpNext(e: Episode, action: Int) {
+        val now = System.currentTimeMillis()
+        post("/up_next/sync", buildJsonObject {
+            put("deviceTime", now); put("version", "2")
+            put("upNext", buildJsonObject {
+                put("serverModified", 0)
+                put("changes", JsonArray(listOf(buildJsonObject {
+                    put("action", action); put("modified", now); put("uuid", e.uuid); put("title", e.title)
+                    put("url", e.url); put("podcast", e.podcast); e.published?.let { put("published", it) }
+                })))
+            })
+        }.toString())
+    }
+
     private fun list(path: String): List<Episode> = post(path, "{}").jsonObject["episodes"]?.jsonArray.orEmpty().mapNotNull { e ->
         val j = e.jsonObject
         val podcast = j.str("podcastUuid") ?: j.str("podcast") ?: return@mapNotNull null
@@ -191,6 +214,7 @@ class PocketCasts(private val http: Http, login: Login, private val saveLogin: (
         const val EPISODE = "episode:"
         const val UNPLAYED = 1; const val IN_PROGRESS = 2; const val PLAYED = 3
         const val HOME_FOLDER = "home"
+        const val UP_NEXT_NEXT = 2; const val UP_NEXT_LAST = 3; const val UP_NEXT_REMOVE = 4
         const val SORT_DATE_ADDED = 0; const val SORT_NAME = 1; const val SORT_LATEST_EPISODE = 2; const val SORT_DRAG_DROP = 3
 
         /** How Pocket Casts sorts by name: no leading "The", no accents, any case. */

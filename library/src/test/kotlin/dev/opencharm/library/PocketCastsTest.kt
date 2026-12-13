@@ -100,4 +100,16 @@ class PocketCastsTest {
         assertEquals(listOf("B", "D", "C", "A"), ordered(PocketCasts.SORT_DATE_ADDED))
         assertEquals(listOf("B", "D", "C", "A"), ordered(null)) // setting unavailable: date added
     }
+
+    @Test fun episodeActionsReachTheAccount() {
+        val f = Fake(mapOf("/sync/update_episode" to { _, _ -> 200 to "{}" }, "/up_next/sync" to { _, _ -> 200 to "{}" }))
+        val pc = PocketCasts(f, PocketCasts.Login("ACC", "REF"))
+        val e = PocketCasts.Episode("E1", "P1", "Ep", "Show", "https://x/1.mp3", 600_000, 300_000, PocketCasts.IN_PROGRESS, "2026-12-01T00:00:00Z")
+        pc.setStatus(e, 0, PocketCasts.UNPLAYED)
+        pc.changeUpNext(e, PocketCasts.UP_NEXT_LAST)
+        val status = f.calls.first { it.second.endsWith("/sync/update_episode") }.third!!
+        assertTrue(status.contains("\"position\":0") && status.contains("\"status\":1") && status.contains("\"podcast\":\"P1\""))
+        val up = f.calls.first { it.second.endsWith("/up_next/sync") }.third!!
+        assertTrue(up.contains("\"action\":3") && up.contains("\"uuid\":\"E1\"") && up.contains("\"url\":\"https://x/1.mp3\""))
+    }
 }

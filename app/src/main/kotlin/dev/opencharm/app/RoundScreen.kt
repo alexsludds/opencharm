@@ -56,6 +56,9 @@ abstract class RoundScreen(protected val activity: LauncherActivity, private val
     protected val list = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
     private val mini = MiniPlayer()
     private var nowPage: NowPlaying? = null
+    /** A page that fills the bottom of the circle hides the small player. */
+    private var miniHidden = false
+    protected fun hideMiniPlayer() { miniHidden = true; mini.update() }
 
     private class Page(val show: () -> Unit)
     private val pages = ArrayList<Page>()
@@ -116,6 +119,7 @@ abstract class RoundScreen(protected val activity: LauncherActivity, private val
     protected fun header(title: String? = label) {
         list.removeAllViews()
         generation++
+        miniHidden = false; mini.update()
         if (title != null) list.addView(caption(title).apply { setPadding(0, 0, 0, u(2.5)) })
     }
 
@@ -145,7 +149,7 @@ abstract class RoundScreen(protected val activity: LauncherActivity, private val
     }
 
     /** A grid of cover tiles, three across, that shrink toward the edge of the circle. */
-    protected class Tile(val image: String?, val title: String, val badge: Glyph.Kind? = null, val go: () -> Unit)
+    protected class Tile(val image: String?, val title: String, val badge: Glyph.Kind? = null, val badgeColor: Int = Color.argb(200, 20, 20, 22), val go: () -> Unit)
 
     protected fun grid(tiles: List<Tile>, into: LinearLayout = list, columns: Int = 3) {
         val side = u(if (columns == 3) 25.0 else 37.0); val gap = u(2.2)
@@ -157,7 +161,7 @@ abstract class RoundScreen(protected val activity: LauncherActivity, private val
                     t.badge?.let { b ->
                         addView(ImageView(context).apply {
                             setImageDrawable(Glyph(b, Color.WHITE)); val p = u(.8); setPadding(p, p, p, p)
-                            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.argb(200, 20, 20, 22)) }
+                            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(t.badgeColor) }
                         }, LayoutParams(u(6.5), u(6.5), Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, u(1.0), u(1.0)) })
                     }
                     contentDescription = t.title
@@ -180,7 +184,7 @@ abstract class RoundScreen(protected val activity: LauncherActivity, private val
                     addView(ImageView(context).apply { setImageDrawable(Glyph(g, Color.WHITE)) }, LinearLayout.LayoutParams(u(10.0), u(10.0)))
                     addView(TextView(context).apply {
                         text = label; setTextColor(Color.argb(210, 255, 255, 255)); setTextSize(TypedValue.COMPLEX_UNIT_PX, uf(3.1)); gravity = Gravity.CENTER
-                        maxLines = 1; setPadding(0, u(1.2), 0, 0)
+                        maxLines = 2; setPadding(u(1.0), u(1.0), u(1.0), 0); setLineSpacing(0f, .9f)
                     })
                     contentDescription = label
                     isClickable = true; foreground = ripple(); setOnClickListener { Buzz.tick(context); go() }
@@ -192,7 +196,7 @@ abstract class RoundScreen(protected val activity: LauncherActivity, private val
 
     /** A card: optional cover on the left, a title, a quieter line under it, and an optional mark on the right. */
     protected fun card(title: String, sub: String? = null, image: String? = null, mark: Glyph.Kind? = null, highlight: Boolean = false,
-                       into: LinearLayout = list, art: Boolean = image != null, go: () -> Unit): View {
+                       into: LinearLayout = list, art: Boolean = image != null, markColor: Int? = null, hold: (() -> Unit)? = null, go: () -> Unit): View {
         val v = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; tag = FISH
             setPadding(u(2.4), u(2.2), u(3.6), u(2.2))
@@ -210,9 +214,15 @@ abstract class RoundScreen(protected val activity: LauncherActivity, private val
                     setPadding(0, u(.4), 0, 0)
                 })
             }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            if (mark != null) addView(ImageView(context).apply { setImageDrawable(Glyph(mark, Color.argb(170, 255, 255, 255))) },
-                LinearLayout.LayoutParams(u(5.0), u(5.0)).apply { leftMargin = u(1.5) })
+            if (mark != null) addView(ImageView(context).apply {
+                if (markColor == null) setImageDrawable(Glyph(mark, Color.argb(170, 255, 255, 255)))
+                else {
+                    setImageDrawable(Glyph(mark, Color.BLACK)); val p = u(1.0); setPadding(p, p, p, p)
+                    background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(markColor) }
+                }
+            }, LinearLayout.LayoutParams(u(6.0), u(6.0)).apply { leftMargin = u(1.5) })
             isClickable = true; foreground = ripple(); setOnClickListener { Buzz.tick(context); go() }
+            if (hold != null) setOnLongClickListener { Buzz.tick(context); hold(); true }
         }
         into.addView(v, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = u(1.5) })
         return v
@@ -485,7 +495,7 @@ abstract class RoundScreen(protected val activity: LauncherActivity, private val
 
         fun update() {
             val t = player.current
-            val show = t != null && playingHere && nowPage == null
+            val show = t != null && playingHere && nowPage == null && !miniHidden
             if (show != (visibility == VISIBLE)) {
                 visibility = if (show) VISIBLE else GONE
                 if (show) { scaleX = .6f; scaleY = .6f; animate().scaleX(1f).scaleY(1f).setDuration(200).start() }
@@ -533,6 +543,8 @@ abstract class RoundScreen(protected val activity: LauncherActivity, private val
     }
 
     companion object {
+        /** Marks something that's on the watch. */
+        val GREEN = Color.rgb(80, 220, 120)
         /** Kip's own colour, when a cover has none to give. */
         val ACCENT = Color.rgb(120, 200, 255)
         private val FISH = Any()
