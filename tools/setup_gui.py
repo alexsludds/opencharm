@@ -99,7 +99,7 @@ main{max-width:460px;margin:40px auto;padding:0 20px}h1{font-size:26px;margin:0 
 form,#out{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px}
 label{display:block;font-weight:600;margin:16px 0 6px}label:first-child{margin-top:0}small{display:block;color:var(--soft);margin-top:6px}
 input,select{width:100%;font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink)}
-button{font:inherit;cursor:pointer}.go{width:100%;margin-top:22px;padding:12px;border:0;border-radius:10px;background:var(--go);color:var(--on);font-weight:650}
+button{font:inherit;cursor:pointer}.pw{position:relative}.pw input{padding-right:68px}.pw button{position:absolute;right:4px;top:4px;bottom:4px;min-width:56px;border:0;border-radius:7px;background:none;color:var(--go);font-size:14px;font-weight:600}.go{width:100%;margin-top:22px;padding:12px;border:0;border-radius:10px;background:var(--go);color:var(--on);font-weight:650}
 .go:disabled{opacity:.5;cursor:default}.link{border:0;background:none;color:var(--go);padding:6px 0}details{margin-top:18px}summary{cursor:pointer;color:var(--soft)}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.55 ui-monospace,Menlo,monospace;margin:12px 0 0}:focus-visible{outline:2px solid var(--go);outline-offset:2px}
 </style><main><h1>Set up Kip</h1><p>Keep the watch on its cradle. Everything goes straight to it over USB and isn't saved on this computer.</p>
@@ -120,6 +120,10 @@ async function look(){const s=$("wifi");s.replaceChildren(new Option("Looking fo
  for(const n of r.networks){const o=new Option(n.name+(n.supported?(n.secure?"":" (open)"):" (needs a username, join on the watch)"),n.name);o.disabled=!n.supported;s.add(o)}
  s.add(new Option("Other network…","\\u0000"));pick()}
 function pick(){$("other").hidden=$("wifi").value!=="\\u0000"}
+for(const i of document.querySelectorAll("input[type=password]")){const w=document.createElement("div"),b=document.createElement("button"),n=document.querySelector("label[for="+i.id+"]").textContent;
+ w.className="pw";i.replaceWith(w);b.type="button";i.autocapitalize="off";i.spellcheck=false;
+ const set=s=>{i.type=s?"text":"password";b.textContent=s?"Hide":"Show";b.setAttribute("aria-label",(s?"Hide ":"Show ")+n)};
+ b.onclick=()=>set(i.type==="password");set(false);w.append(i,b)}
 $("wifi").onchange=pick;$("again").onclick=look;
 $("f").onsubmit=async e=>{e.preventDefault();const b={wifi:$("wifi").value==="\\u0000"?$("name").value:$("wifi").value};
  for(const k of["wifi_password","token","tplink_user","tplink_password"])b[k]=$(k).value;

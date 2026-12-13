@@ -49,17 +49,13 @@ Wi-Fi password and Muse SDK token, and press **Set up the watch**. What you type
 to the watch over USB; it isn't saved or sent anywhere else. Networks that also ask for a
 username aren't supported: join those on the watch.
 
-Prefer Terminal? This does the same and asks for the details there:
+**Show** next to a password or the token lets you check what you typed.
 
-```sh
-curl -fsSL https://raw.githubusercontent.com/alexsludds/opencharm/main/tools/setup.sh | bash
-```
-
-Tap **Allow** if the watch asks about USB debugging. The script then installs Kip, makes it
+Tap **Allow** if the watch asks about USB debugging. Setup then installs Kip, makes it
 device owner and the home screen, joins Wi-Fi, installs Tailscale, saves the token and opens
 pairing. Device owner lets Kip install its own updates.
 
-The cradle can drop the connection for a second or two. The script waits and retries. If it
+The cradle can drop the connection for a second or two. Setup waits and retries. If it
 still stops, press the watch down and run it again; finished steps are skipped.
 
 ## 3. Pair with Muse
@@ -91,7 +87,7 @@ below, so the same address works at home and away.
 | `unauthorized` in `adb devices` | Tap **Allow** on the watch. |
 | "The gadget doesn't have an SDK token" | Open the setup window again and paste the token. |
 | Muse offers a network called "Cellular" and crashes | Kip is older than build 7. Update it under **Updates** in the panel. |
-| Setup stops before device owner | Remove every account in Settings > Accounts and run the script again. |
+| Setup stops before device owner | Remove every account in Settings > Accounts and run setup again. |
 
 ## Doing step 2 by hand
 
@@ -214,3 +210,12 @@ tools/telemetry.sh
 That pulls the log plus Android's own battery stats (per-app CPU, wake locks, radio), frame
 stats and memory into a `telemetry-<date>` folder and prints a summary. Add `--reset` to reset
 Android's battery stats afterwards, so the next pull covers a clean period.
+
+## Setting up from Terminal instead
+
+The setup window runs `tools/setup.sh`. To use the script by itself, for example over a remote
+login with no browser, run this. It asks for the same details in Terminal:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/alexsludds/opencharm/main/tools/setup.sh | bash
+```
