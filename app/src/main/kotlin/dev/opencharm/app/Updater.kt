@@ -1,5 +1,6 @@
 package dev.opencharm.app
 
+import android.app.AlarmManager
 import android.app.PendingIntent
 import android.app.job.JobInfo
 import android.app.job.JobParameters
@@ -13,6 +14,7 @@ import android.content.IntentFilter
 import android.content.pm.PackageInstaller
 import android.net.ConnectivityManager
 import android.os.BatteryManager
+import android.os.SystemClock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -181,10 +183,36 @@ class Updater(private val app: CharmApp) {
         pi.openSession(id).use { s ->
             s.openWrite("opencharm.apk", 0, apk.length()).use { out -> apk.inputStream().use { it.copyTo(out) }; s.fsync(out) }
             val cb = PendingIntent.getBroadcast(app, id, Intent(app, InstallResult::class.java), PendingIntent.FLAG_UPDATE_CURRENT)
+            ComeBack.schedule(app)
             s.commit(cb.intentSender)
         }
     }
 
+    }
+}
+
+/**
+ * Alarms that open Kip once an install has replaced it. Alarms outlive the
+ * replacement, and the LOKMAT firmware refuses to deliver the usual
+ * "you were updated" broadcast to apps it didn't ship.
+ */
+object ComeBack {
+    private val AFTER_S = longArrayOf(6, 10, 15, 22, 30, 45, 60, 90)
+
+    private fun intent(c: Context, i: Int) = PendingIntent.getActivity(c, 900 + i,
+        Intent(c, LauncherActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_UPDATE_CURRENT)
+
+    fun schedule(c: Context) {
+        val am = c.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        AFTER_S.forEachIndexed { i, s ->
+            am.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, SystemClock.elapsedRealtime() + s * 1000, intent(c, i))
+        }
+    }
+
+    /** Kip is back: drop the rest. */
+    fun cancel(c: Context) {
+        val am = c.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        AFTER_S.indices.forEach { am.cancel(intent(c, it)) }
     }
 }
 
