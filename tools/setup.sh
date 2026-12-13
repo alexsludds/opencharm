@@ -41,8 +41,8 @@ sh_()  { online; adb shell "$@" | tr -d '\r'; }
 addons() {
   [ -n "$ADDONS" ] || return 0
   bold "Add-ons"
-  has_google() { [ "$(sh_ dumpsys account | grep -cE "Account \\{name=.*, type=com\\.google\\}")" -gt 0 ]; }
-  installed() { [ "$(sh_ pm list packages "$1" | grep -c "package:$1\$")" -gt 0 ]; }
+  has_google() { local n; n="$(sh_ dumpsys account | grep "Account {name=" | grep -c "type=com.google}" || true)"; [ "${n:-0}" -gt 0 ]; }
+  have_app() { local n; n="$(sh_ pm list packages "$1" | grep -cx "package:$1" || true)"; [ "${n:-0}" -gt 0 ]; }
   # Waits up to 15 minutes for something the user does on the watch.
   wait_for() { local i; for i in $(seq 1 180); do "$@" && return 0; sleep 5; done; return 1; }
   kip_open() { case "$(kip open --arg "$1")" in ok) return 0 ;; *) warn "Kip wasn't on screen. Press the watch's button to bring Kip back, then try again."; return 1 ;; esac; }
@@ -55,7 +55,7 @@ addons() {
   esac
   gh_apk() { curl -fsSL "https://api.github.com/repos/$1/releases" 2>/dev/null | grep -o '"browser_download_url": *"[^"]*"' | cut -d'"' -f4 | grep -E "$2" | head -1; }
   get_apk() { # package, name, url; official GitHub releases only
-    if installed "$1"; then ok "$2 already installed"; return; fi
+    if have_app "$1"; then ok "$2 already installed"; return; fi
     if [ -n "$3" ] && curl -fsSL -o "$WORK/$1.apk" "$3" 2>/dev/null \
       && { adb install -r "$WORK/$1.apk" >/dev/null 2>&1 || { online; adb install -r "$WORK/$1.apk" >/dev/null 2>&1; }; }; then ok "$2 installed"
     else warn "Couldn't install $2. Try the add-ons again later."; fi
@@ -64,11 +64,11 @@ addons() {
   case ",$ADDONS," in *,jellify,*) get_apk com.cosmonautical.jellify "Jellify (music from Jellyfin)" "$(gh_apk Jellify-Music/App 'arm64-v8a-release\.apk$')" ;; esac
   case ",$ADDONS," in *,audiobookshelf,*) get_apk com.audiobookshelf.app "Audiobookshelf" "$(gh_apk advplyr/audiobookshelf-app '/app-release\.apk$')" ;; esac
   case ",$ADDONS," in *,pocketcasts,*)
-    if installed au.com.shiftyjelly.pocketcasts; then ok "Pocket Casts already installed"
+    if have_app au.com.shiftyjelly.pocketcasts; then ok "Pocket Casts already installed"
     elif ! has_google; then warn "Pocket Casts needs a Google account on the watch first"
     elif kip_open store:au.com.shiftyjelly.pocketcasts; then
       echo "  Tap Install on the watch's Play Store page. Setup waits here."
-      if wait_for installed au.com.shiftyjelly.pocketcasts; then ok "Pocket Casts installed"; else warn "Pocket Casts isn't installed yet"; fi
+      if wait_for have_app au.com.shiftyjelly.pocketcasts; then ok "Pocket Casts installed"; else warn "Pocket Casts isn't installed yet"; fi
     fi ;;
   esac
   echo "  Sign in to each app on the watch: swipe up on Kip > Listening."
