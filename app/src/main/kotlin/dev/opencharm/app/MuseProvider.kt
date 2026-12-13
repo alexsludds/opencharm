@@ -52,6 +52,8 @@ class MuseProvider(
     private val handler: CommandHandler,
     private val speakReplies: () -> Boolean,
     private val player: (ByteArray) -> Unit,
+    /** Reads text aloud on the watch, for when Muse sends no audio. */
+    private val sayOnWatch: (String) -> Unit = {},
 ) : AgentProvider {
     override val name = "Muse"
     private val _events = MutableSharedFlow<AgentEvent>(extraBufferCapacity = 64)
@@ -272,7 +274,7 @@ class MuseProvider(
                 if (text.isBlank()) return
                 emit(AgentEvent.Reply(text, true, id))
                 if (looksLikeApproval(text)) emit(AgentEvent.NeedsApproval(text))
-                if (id != null && lastVoiceTurn && speakReplies()) speak(id)
+                if (id != null && lastVoiceTurn && speakReplies() && spoken.add(id)) speak(id, text)
                 quietTurnEnd(3000)
             }
         }
@@ -283,13 +285,28 @@ class MuseProvider(
         turnJob = scope.launch { delay(ms); emit(AgentEvent.TurnDone) }
     }
 
-    private fun speak(messageId: String) = scope.launch {
-        val l = link ?: return@launch
-        try {
-            val out = java.io.ByteArrayOutputStream()
-            l.streamTts(messageId).collect { out.write(it) }
-            if (out.size() > 0) { emit(AgentEvent.Speaking(true)); player(out.toByteArray()) }
-        } catch (e: Exception) { Log.w(TAG, "tts failed") }
+    /** Replies already read aloud: a reply can end with both message_done and message.assistant. */
+    private val spoken = java.util.Collections.newSetFromMap(object : LinkedHashMap<String, Boolean>() {
+        override fun removeEldestEntry(e: MutableMap.MutableEntry<String, Boolean>) = size > 50
+    })
+    /** Muse's gadget kit says Muse doesn't speak gadget replies; once it refuses, stop asking. */
+    @Volatile private var museSpeaks = true
+
+    private fun speak(messageId: String, text: String) = scope.launch {
+        val l = link
+        if (l != null && museSpeaks) {
+            try {
+                val out = java.io.ByteArrayOutputStream()
+                l.streamTts(messageId).collect { out.write(it) }
+                if (out.size() > 0) { emit(AgentEvent.Speaking(true)); player(out.toByteArray()); return@launch }
+            } catch (e: Exception) {
+                if (e is CancellationException && e !is TimeoutCancellationException) throw e
+                val http = Regex("HTTP (4\\d\\d)").find(e.message ?: "")?.groupValues?.get(1)
+                Log.i(TAG, "no Muse audio (${http ?: e.javaClass.simpleName}); reading the reply on the watch")
+                if (http != null) museSpeaks = false
+            }
+        }
+        sayOnWatch(text)
     }
 
     override suspend fun sendText(text: String) {
