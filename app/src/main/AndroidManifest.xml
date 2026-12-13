@@ -4,6 +4,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
     <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.BLUETOOTH" />
@@ -48,6 +49,13 @@
             android:exported="false" />
 
         <service android:name=".CharmService" android:exported="false" />
+
+        <!-- tools/setup.sh over adb; DUMP keeps every other app out. -->
+        <provider
+            android:name=".SetupProvider"
+            android:authorities="dev.opencharm.setup"
+            android:permission="android.permission.DUMP"
+            android:exported="true" />
 
         <receiver android:name=".BootReceiver" android:exported="true">
             <intent-filter>

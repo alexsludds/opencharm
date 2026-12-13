@@ -34,6 +34,15 @@ python3 tools/telemetry_report.py "$OUT/telemetry" || true
 
 # An update must bring Kip back by itself, even from the stock home screen. Replacing the app kills
 # it, and Android then starts it in the background, where startService is refused.
+SETUP="content call --uri content://dev.opencharm.setup --method"
+SETUP_OK=yes
+setup() { local want="$1" out; shift; out="$(adb shell "$SETUP $*" 2>&1)"; echo "setup $1: $out"; case "$out" in *"$want"*) ;; *) SETUP_OK=no ;; esac; }
+setup "result=ok" token --arg "$(printf 'Test-Token_AbC' | base64)"
+setup "result=ok" wifi --arg "$(printf 'No Such Net' | base64):$(printf 'password1' | base64)"
+setup "token=true paired=false" status
+setup "result=ok" pair
+sleep 3; adb exec-out screencap -p > "$OUT/setup-pair.png" || true
+
 adb logcat -c
 adb shell input keyevent KEYCODE_HOME
 adb install -r app/build/outputs/apk/debug/app-debug.apk
@@ -45,4 +54,4 @@ done
 adb exec-out screencap -p > "$OUT/after-update.png" || true
 adb logcat -d -b crash | tail -40
 echo "Kip came back after the update: $BACK"
-grep -q "OK (" instrument.log && [ "$BACK" = yes ] && ! adb logcat -d -b crash | grep -q "dev.opencharm.app"
+grep -q "OK (" instrument.log && [ "$BACK" = yes ] && [ "$SETUP_OK" = yes ] && ! adb logcat -d -b crash | grep -q "dev.opencharm.app"
