@@ -66,6 +66,7 @@ class MediaTiles(private val activity: LauncherActivity) : FrameLayout(activity)
             val own: (() -> Unit)? = when {
                 kind == Media.Kind.MUSIC && app.sources.jellyfin != null -> activity::showLibrary
                 kind == Media.Kind.BOOKS && app.sources.books != null -> activity::showBooks
+                kind == Media.Kind.PODCASTS && app.sources.podcasts != null -> activity::showPodcasts
                 else -> null
             }
             if (own != null) {

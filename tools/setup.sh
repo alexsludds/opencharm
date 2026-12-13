@@ -74,6 +74,10 @@ addons() {
     r="$(kip audiobookshelf --arg "$(b64 "$ABS_URL"):$(b64 "$ABS_USER"):$(b64 "$ABS_PASS")")"
     case "$r" in ok) ok "Kip signed in to your audiobooks on $ABS_URL" ;; *) warn "Kip couldn't sign in to Audiobookshelf: ${r#failed }" ;; esac
   fi
+  if [ -n "$PC_EMAIL" ] && [ -n "$PC_PASS" ]; then
+    r="$(kip pocketcasts --arg "$(b64 "$PC_EMAIL"):$(b64 "$PC_PASS")")"
+    case "$r" in ok) ok "Kip signed in to your Pocket Casts account" ;; *) warn "Kip couldn't sign in to Pocket Casts: ${r#failed }" ;; esac
+  fi
   case ",$ADDONS," in *,jellify,*) [ -z "$JF_URL" ] || jellify_login ;; esac
   case ",$ADDONS," in *,audiobookshelf,*) [ -z "$ABS_URL" ] || abs_login ;; esac
   case ",$ADDONS," in *,pocketcasts,*) [ -z "$PC_EMAIL" ] || pc_login ;; esac

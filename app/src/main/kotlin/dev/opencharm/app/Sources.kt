@@ -7,6 +7,8 @@ import dev.opencharm.library.Audiobookshelf
 import dev.opencharm.library.Http
 import dev.opencharm.library.Jellyfin
 import dev.opencharm.library.LibraryException
+import dev.opencharm.library.PocketCasts
+import dev.opencharm.library.Track
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -43,6 +45,11 @@ class Sources(private val context: Context, private val store: SecureStore, val 
 
     private fun abs(l: Audiobookshelf.Login) = Audiobookshelf(http, l, deviceId) { store.put(ABS, it.encode()) }
 
+    var podcasts: PocketCasts? = PocketCasts.Login.decode(store.get(PC))?.let(::pc); private set
+    private fun pc(l: PocketCasts.Login) = PocketCasts(http, l) { store.put(PC, it.encode()) }
+    val downloads = PodcastDownloads(context)
+    private var lastEpisodeSync = 0L
+
     /** The book being listened to, and how much has been heard since the server was last told. */
     var book: Audiobookshelf.Session? = null; private set
     private var heardMs = 0L
@@ -55,8 +62,17 @@ class Sources(private val context: Context, private val store: SecureStore, val 
             val j = jellyfin
             if (j != null && t.id.startsWith(Jellyfin.SONG)) work.execute { j.reportPlaying(t, pos, stopped) }
             if (stopped && t.id.startsWith(Audiobookshelf.BOOK)) syncBook()
+            if (stopped && t.id.startsWith(PocketCasts.EPISODE)) syncEpisode(t, pos)
         }
-        main.postDelayed(object : Runnable { override fun run() { syncBook(); main.postDelayed(this, SYNC_MS) } }, SYNC_MS)
+        main.postDelayed(object : Runnable { override fun run() {
+            syncBook()
+            // An episode's place goes to Pocket Casts every minute while it plays.
+            val t = player.current
+            if (t != null && player.isPlaying && t.id.startsWith(PocketCasts.EPISODE) && System.currentTimeMillis() - lastEpisodeSync > 60_000) syncEpisode(t, player.positionMs)
+            main.postDelayed(this, SYNC_MS)
+        } }, SYNC_MS)
+        // Auto-download: a first look a minute after start, then every three hours.
+        main.postDelayed(object : Runnable { override fun run() { downloadNow(); main.postDelayed(this, 3 * 3600_000L) } }, 60_000)
     }
 
     /** Plays [s] from [fromMs] of the whole book (where you left off, unless given). */
@@ -92,6 +108,37 @@ class Sources(private val context: Context, private val store: SecureStore, val 
         heardMs = 0
     }
 
+    /** Plays [episodes] from [start], each from the watch if downloaded, else streamed. */
+    fun playEpisodes(episodes: List<PocketCasts.Episode>, start: Int = 0) =
+        player.play(episodes.map { it.track(downloads.file(it.uuid)?.absolutePath) }, start)
+
+    private fun syncEpisode(t: Track, pos: Long) {
+        val pc = podcasts ?: return
+        lastEpisodeSync = System.currentTimeMillis()
+        val played = t.durationMs > 0 && pos >= t.durationMs - 30_000
+        work.execute {
+            try { pc.update(t, pos, played) } catch (_: Exception) {}
+            if (played) { val id = t.id.removePrefix(PocketCasts.EPISODE); if (player.current?.id != t.id) downloads.delete(id) }
+        }
+    }
+
+    /** Runs auto-download in the background; [done] gets what it did. */
+    fun downloadNow(done: (String) -> Unit = {}) {
+        val pc = podcasts ?: return
+        if (downloads.shows().isEmpty()) return
+        val playing = player.current?.id?.removePrefix(PocketCasts.EPISODE)
+        Thread { val r = try { downloads.run(pc, playing) } catch (e: Exception) { "Didn't finish" }; main.post { done(r) } }.start()
+    }
+
+    fun signInPodcasts(email: String, password: String): String = try {
+        val login = PocketCasts.signIn(http, email, password)
+        store.put(PC, login.encode())
+        podcasts = pc(login)
+        "ok"
+    } catch (e: LibraryException) { "failed ${e.message}" } catch (e: Exception) { "failed ${e.javaClass.simpleName}" }
+
+    fun signOutPodcasts() { store.clear(PC); podcasts = null }
+
     /** For setup: signs Kip in to Audiobookshelf. Blocks, so call it off the main thread. */
     fun signInBooks(url: String, user: String, password: String): String = try {
         val login = Audiobookshelf.signIn(http, url, user, password)
@@ -124,5 +171,5 @@ class Sources(private val context: Context, private val store: SecureStore, val 
         }
     }
 
-    companion object { const val JELLYFIN = "jellyfin.login"; const val ABS = "abs.login"; const val SYNC_MS = 15_000L }
+    companion object { const val JELLYFIN = "jellyfin.login"; const val ABS = "abs.login"; const val PC = "pocketcasts.login"; const val SYNC_MS = 15_000L }
 }

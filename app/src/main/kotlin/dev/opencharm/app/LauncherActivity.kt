@@ -417,6 +417,9 @@ class LauncherActivity : Activity(), PluginUi {
     /** Kip's own audiobook library and player (Audiobookshelf). */
     fun showBooks() = showOverlay(BooksScreen(this) { closeOverlay() }, secure = false)
 
+    /** Kip's own podcasts (Pocket Casts account), with auto-download. */
+    fun showPodcasts() = showOverlay(PodcastsScreen(this) { closeOverlay() }, secure = false)
+
     private fun showOverlay(v: View, secure: Boolean) {
         closeOverlay()
         if (secure) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
