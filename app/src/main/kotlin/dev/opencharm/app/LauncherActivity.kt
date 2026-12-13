@@ -223,13 +223,17 @@ class LauncherActivity : Activity(), PluginUi {
         if (event.repeatCount == 0) Log.i("Keys", "${event.action} ${KeyEvent.keyCodeToString(k)} flags=${event.flags} $verdict")
         if (k == KeyEvent.KEYCODE_F9 && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && overlay == null) sosCover.onDown(event.eventTime)
         if (k == KeyEvent.KEYCODE_F9 && event.action == KeyEvent.ACTION_UP) sosCover.onUp(event.eventTime)
+        // A one-second hold makes the firmware show the volume panel (its long-press handler calls adjustStreamVolume);
+        // nothing stops that call, so close the panel the moment it can appear, over and over until it has.
+        if (k == KeyEvent.KEYCODE_F9 && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            main.removeCallbacks(shutVolume)
+            var ms = VOLUME_PANEL_FROM_MS
+            while (ms <= VOLUME_PANEL_TO_MS) { main.postAtTime(shutVolume, event.eventTime + ms); ms += VOLUME_PANEL_EVERY_MS }
+        }
+        if (k == KeyEvent.KEYCODE_F9 && event.action == KeyEvent.ACTION_UP && event.eventTime - event.downTime < VOLUME_PANEL_FROM_MS) main.removeCallbacks(shutVolume)
         if (verdict == HeldKey.Verdict.SWALLOW) return true
         // The firmware's framework drops this button's release on the way to onKeyUp after a hold of a second or more.
         if (k == KeyEvent.KEYCODE_F9 && event.action == KeyEvent.ACTION_UP) return onKeyUp(k, event)
-        if (k == KeyEvent.KEYCODE_F9 && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
-            main.removeCallbacks(shutVolume)
-            for (ms in VOLUME_SLIDER_MS) main.postAtTime(shutVolume, event.eventTime + ms)
-        }
         return super.dispatchKeyEvent(event)
     }
 
@@ -461,7 +465,9 @@ class LauncherActivity : Activity(), PluginUi {
         /** Found in the LOKMAT firmware's PhoneWindowManager (the "hall.switch.camera" cases). */
         val CAMERA_SWITCH_KEYS = setOf(KeyEvent.KEYCODE_F1, KeyEvent.KEYCODE_F8)
         const val CHARGING_ANIMATION = "com.hsc.action.CHARING" // the firmware's spelling
-        val VOLUME_SLIDER_MS = longArrayOf(1_010, 1_040, 1_080, 1_140, 1_250, 1_500)
+        const val VOLUME_PANEL_FROM_MS = 960L
+        const val VOLUME_PANEL_TO_MS = 1_800L
+        const val VOLUME_PANEL_EVERY_MS = 20L
         const val HOLD_MS = 300L      // a press held this long is a squeeze
         const val MIN_TALK_MS = 300L  // shorter than this can't hold a word
     }
