@@ -75,6 +75,20 @@ class LauncherScreensTest {
         return StatusBarNotification(pkg, pkg, key, null, Process.myUid(), Process.myPid(), 0, n, Process.myUserHandle(), System.currentTimeMillis())
     }
 
+    @Test fun approvalWaitingShowsUntilTapped() {
+        val d = app.director
+        inst.runOnMainSync { d.onEvent(AgentEvent.ApprovalElsewhere(true)); Buzz.attention(ctx, quiet = false) }
+        SystemClock.sleep(1500)
+        assertEquals("approve", d.face.value.state.id)
+        // The end of a turn must not replace it.
+        inst.runOnMainSync { d.onEvent(AgentEvent.TurnDone) }
+        assertEquals("approve", d.face.value.state.id)
+        shot("00-approval-waiting")
+        device.click(device.displayWidth / 2, device.displayHeight / 2)
+        SystemClock.sleep(800)
+        assertFalse("a tap hides it", d.face.value.state.id == "approve")
+    }
+
     @Test fun walkThroughScreens() {
         shot("01-kip-idle")
 

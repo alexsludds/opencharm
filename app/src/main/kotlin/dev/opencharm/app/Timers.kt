@@ -55,6 +55,13 @@ object Buzz {
         val v = context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
         v.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 400, 250, 400, 250, 400, 800), 0))
     }
+    /** Kip needs you: light the screen for a few seconds and, unless [quiet], buzz twice. */
+    fun attention(context: Context, quiet: Boolean) {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager
+        @Suppress("DEPRECATION")
+        pm.newWakeLock(android.os.PowerManager.SCREEN_BRIGHT_WAKE_LOCK or android.os.PowerManager.ACQUIRE_CAUSES_WAKEUP, "opencharm:attention").acquire(8_000)
+        if (!quiet) (context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator).vibrate(VibrationEffect.createWaveform(longArrayOf(0, 180, 120, 180), -1))
+    }
     fun stop(context: Context) = (context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator).cancel()
     fun tick(context: Context) = (context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator).vibrate(VibrationEffect.createOneShot(40, 180))
 }

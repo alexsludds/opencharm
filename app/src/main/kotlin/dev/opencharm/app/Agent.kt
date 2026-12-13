@@ -17,6 +17,8 @@ sealed class AgentEvent {
     data class Reply(val text: String, val done: Boolean, val messageId: String?) : AgentEvent()
     data class Speaking(val active: Boolean) : AgentEvent()
     data class NeedsApproval(val prompt: String) : AgentEvent()
+    /** The backend is waiting for an approval that only its own app can give; false once it moves on. */
+    data class ApprovalElsewhere(val waiting: Boolean) : AgentEvent()
     data class Notify(val text: String) : AgentEvent()
     data class Failed(val reason: String) : AgentEvent()
     object TurnDone : AgentEvent()

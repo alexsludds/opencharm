@@ -26,6 +26,7 @@ class Director {
     private var speaking = false
     private var reply: String? = null
     private var approval: String? = null
+    private var approveElsewhere = false
     private var flash: Pair<KipState, String?>? = null
     private var flashUntil = 0L
     // Device.
@@ -55,6 +56,7 @@ class Director {
             is AgentEvent.Reply -> { listening = false; reply = e.text; thinking = null; tool = null }
             is AgentEvent.Speaking -> speaking = e.active
             is AgentEvent.NeedsApproval -> { approval = e.prompt; listening = false }
+            is AgentEvent.ApprovalElsewhere -> approveElsewhere = e.waiting
             is AgentEvent.Notify -> flash(States.nudge, e.text, 6000)
             is AgentEvent.Failed -> { clearTurn(); flash(States.error, e.reason, 4000) }
             AgentEvent.TurnDone -> {
@@ -75,7 +77,7 @@ class Director {
 
     private fun flash(state: KipState, text: String?, ms: Long) { flash = state to text; flashUntil = SystemClock.uptimeMillis() + ms }
 
-    @Synchronized fun startListening() { listening = true; approval = null; flash = null; touch(); recompute() }
+    @Synchronized fun startListening() { listening = true; approval = null; approveElsewhere = false; flash = null; touch(); recompute() }
     /** Stop showing the listening face without a "say again?" (mic off, or a plugin took over). */
     @Synchronized fun cancelListening() { listening = false; recompute() }
     @Synchronized fun stopListening(heard: Boolean) {
@@ -108,6 +110,9 @@ class Director {
     /** Call a few times a second: expires brief states and dims to ambient. */
     @Synchronized fun tick() = recompute()
 
+    /** Hides the "approve in the Muse app" face. Returns false if it wasn't up. */
+    @Synchronized fun dismissApproveElsewhere(): Boolean { val was = approveElsewhere; approveElsewhere = false; touch(); recompute(); return was }
+
     val approvalPending: Boolean @Synchronized get() = approval != null
     val alarmRinging: Boolean @Synchronized get() = alarm != null
     val busy: Boolean @Synchronized get() = listening || thinking != null || tool != null || speaking
@@ -123,6 +128,7 @@ class Director {
             approval != null -> Face(States.approve, short(approval!!))
             listening -> Face(if (micMuted) States.mute else States.listen, if (micMuted) "Mic off" else "Listening")
             speaking -> Face(States.speak, reply?.let(::short))
+            approveElsewhere -> Face(States.approve, "Approve in the Muse app")
             tool != null -> Face(stateFor(tool!!.first), short(tool!!.second))
             thinking != null -> Face(States.think, short(thinking!!))
             reply != null -> Face(States.speak, short(reply!!))

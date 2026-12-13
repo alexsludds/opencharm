@@ -193,6 +193,7 @@ as a device; a prompt shows Kip's sign, and after the PIN the app opens to appro
 | Hold the crown or the screen | Talk; let go to send |
 | Tap left / right during "needs your yes" | Yes / No |
 | Quick crown press | Pause/play when music is on; "yes" on an approval |
+| Tap on "Approve in the Muse app" | Hide it. Approving itself happens on the phone |
 | Swipe up | The panel: toggles, brightness, volume, plugins, updates, settings |
 | Quick crown press with a message up | Read it aloud |
 | Hold the crown with a message up | Dictate a reply (sent after 3 s; tap to cancel) |

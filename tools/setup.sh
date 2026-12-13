@@ -138,6 +138,8 @@ for p in RECORD_AUDIO ACCESS_COARSE_LOCATION READ_EXTERNAL_STORAGE WRITE_EXTERNA
 done
 adb shell cmd notification allow_listener "$PKG/$PKG.MediaListener" >/dev/null 2>&1 || true
 adb shell cmd package set-home-activity "$PKG/.LauncherActivity" >/dev/null 2>&1 || true
+# Keep Muse connected while the watch sleeps, so approvals and messages still reach it.
+adb shell dumpsys deviceidle whitelist "+$PKG" >/dev/null 2>&1 || true
 online
 adb shell am start -n "$PKG/.LauncherActivity" >/dev/null
 sh_ cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | grep -q "$PKG/" \
