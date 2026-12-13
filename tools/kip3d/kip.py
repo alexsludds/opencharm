@@ -472,6 +472,18 @@ class Kip:
             xc = curve_obj('X', redm, 0.034, self.sign_x, res=4); set_bezier(xc, list(pts))
         dv = curve_obj('Divider', grey, 0.008, self.sign_root, res=2)
         set_bezier(dv, [(0, y, -0.19), (0, y, 0.19)])
+        self.sign_yesno = [self.sign_check, self.sign_x, dv]
+        # The other face of the card: one green play button, for "resume what you were listening to".
+        self.sign_play = empty('PlayRoot', self.sign_root, (0.02, y - 0.005, 0.0))
+        tri = bpy.data.meshes.new('Play')
+        tri.from_pydata([(-0.11, 0, -0.15), (-0.11, 0, 0.15), (0.16, 0, 0.0)], [], [(0, 1, 2)])
+        po = bpy.data.objects.new('Play', tri); bpy.context.scene.collection.objects.link(po)
+        po.data.materials.append(green); po.parent = self.sign_play
+        sol = po.modifiers.new('sol', 'SOLIDIFY'); sol.thickness = 0.02
+        rim = curve_obj('PlayRim', green, 0.012, self.sign_play, res=2)
+        rim.data.splines.new('POLY').points.add(3)
+        for i, (px, pz) in enumerate([(-0.11, -0.15), (-0.11, 0.15), (0.16, 0.0), (-0.11, -0.15)]):
+            rim.data.splines[0].points[i].co = (px, 0, pz, 1)
         self.sign = o
         self.sign_parts = [self.sign_root] + list(self.sign_root.children_recursive)
         for q in self.sign_parts: q.hide_render = True
@@ -874,6 +886,11 @@ class Kip:
             pk = P.get('signpick', 0.0)  # -1 check highlighted, +1 X highlighted
             cs = 0.9 + 0.2*max(0.0, -pk); xs = 0.9 + 0.2*max(0.0, pk)
             self.sign_check.scale = (cs, cs, cs); self.sign_x.scale = (xs, xs, xs)
+            play = P.get('signplay', False)
+            for r in self.sign_yesno:
+                for q in [r] + list(r.children_recursive): q.hide_render = play
+            for q in [self.sign_play] + list(self.sign_play.children_recursive): q.hide_render = not play
+            ps = 1.0 + 0.08*P.get('playpulse', 0.0); self.sign_play.scale = (ps, ps, ps)
 
     def render(self, path, res, spp):
         r = self.sc.render; r.resolution_x = r.resolution_y = res; r.resolution_percentage = 100
@@ -1157,6 +1174,19 @@ def pose_approve(t):
     P['status'] = ('#ffd24a', 0.5 + 0.4*abs(math.sin(tt/per*TAU*2)), 0)
     return P
 
+def pose_resume(t):
+    """Holds up the card's play side: headphones just connected, tap to pick up where you left off.
+    Looks at you, hopeful, bobbing the card. 2.6 s loop."""
+    P = base(); per = 2.6; tt = t % per
+    P['lookX'] = 0.12*math.sin(tt/per*TAU); P['lookY'] = .1; P['eyeScale'] = 1.1; P['smile'] = .45
+    P['blink'] = blinkOf(tt, per, 1.6); P['sq'] += .008*math.sin(tt/per*TAU)
+    bob = math.sin(tt/per*TAU*2)*0.03
+    P['armL'] = (-0.84, -1.13, 0.62+bob); P['armR'] = (0.84, -1.13, 0.62+bob); P['sign'] = bob
+    P['signplay'] = True; P['playpulse'] = 0.5 + 0.5*math.sin(tt/per*TAU*2)
+    f = (tt % 1.3)/1.3; P['fR'] = (0, -3*max(0, math.sin(f*TAU)))
+    P['status'] = ('#4ade80', 0.5 + 0.4*abs(math.sin(tt/per*TAU*2)), 0)
+    return P
+
 def pose_done(t):
     """Crouch, jump with arms up, happy landing (the watch adds confetti). 1.875 s loop."""
     P = base(); p = (t % 1.875)*(1.9/1.875); P['eye'] = 'happy'; P['mouth'] = .55  # 45 frames at 24 fps
@@ -1328,7 +1358,7 @@ EXIT_EVERY = 0.5           # seconds between exit frames of a loop
 HUB_N = lambda: pose_idle_wave(0.0)
 HUB_G = lambda: pose_glasses_idle(0.0)
 GLASSES = {'glasses_idle', 'think', 'typing', 'read', 'cal_in', 'cal'}
-LOOPS = dict(idle=7.0, wake=1.5, listen=4.0, speak=4.8, confused=3.0, approve=2.6, done=1.875,
+LOOPS = dict(idle=7.0, wake=1.5, listen=4.0, speak=4.8, confused=3.0, approve=2.6, resume=2.6, done=1.875,
              glasses_idle=6.0, think=3.0, typing=3.0, read=5.0, cal=7.2, home=4.0, battlow=3.0,
              charge=2.0, offline=4.0, error=2.375, rest=9.0)
 PROPS = ('letter', 'cal', 'bulb', 'qmark', 'sign', 'laptop', 'cable')
@@ -1431,7 +1461,7 @@ def pinned(fn, dur, start=None, end=None, ramp=0.3):
 
 POSES = dict(wave=pose_idle_wave, rest=pose_rest, notify=pose_notify, glasses_on=pose_glasses_on,
              glasses_idle=pose_glasses_idle, glasses_off=pose_glasses_off, glasses_demo=pose_glasses_demo, typing=pose_typing, idle=pose_idle_wave, wake=pose_wake, listen=pose_listen,
-             speak=pose_speak, confused=pose_confused, approve=pose_approve, done=pose_done,
+             speak=pose_speak, confused=pose_confused, approve=pose_approve, resume=pose_resume, done=pose_done,
              think=pose_think, read=pose_read, cal_in=pose_cal_in, cal=pose_cal, battlow=pose_battlow,
              charge=pose_charge, offline=pose_offline, error=pose_error, home=pose_home)
 # One-shots that join hubs: glasses_on N->G, glasses_off G->N, cal_in G->cal, notify N->N.

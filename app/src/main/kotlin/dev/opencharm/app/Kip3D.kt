@@ -57,6 +57,7 @@ class Kip3D(private val assets: AssetManager) {
         val CLIPS = mapOf(
             "idle" to (true to false), "wake" to (true to false), "listen" to (true to false),
             "speak" to (true to false), "confused" to (true to false), "approve" to (true to false),
+            "resume" to (true to false),
             "done" to (true to false), "glasses_on" to (false to true), "glasses_idle" to (true to true),
             "glasses_off" to (false to false), "think" to (true to true), "typing" to (true to true),
             "read" to (true to true), "cal_in" to (false to true), "cal" to (true to true),
@@ -68,7 +69,7 @@ class Kip3D(private val assets: AssetManager) {
         /** launcher state id -> clips; states not listed keep the 2D Kip. */
         val STATES = mapOf(
             "idle" to listOf("idle"), "wake" to listOf("wake"), "listen" to listOf("listen"),
-            "speak" to listOf("speak"), "confused" to listOf("confused"), "approve" to listOf("approve"),
+            "speak" to listOf("speak"), "confused" to listOf("confused"), "approve" to listOf("approve"), "resume" to listOf("resume"),
             "done" to listOf("done"), "think" to listOf("think"),
             "email" to listOf("typing"), "search" to listOf("typing"), "note" to listOf("typing"),
             "task" to listOf("typing"), "read" to listOf("read"), "cal" to listOf("cal_in", "cal"),

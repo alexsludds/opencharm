@@ -7,7 +7,7 @@ app/src/main/assets/kip3d/<clip>/NNN.webp at 24 fps, lossy WebP with alpha.
 import argparse, glob, os, shutil
 from PIL import Image
 
-CLIPS = ['idle', 'wake', 'listen', 'speak', 'confused', 'approve', 'done', 'glasses_on', 'glasses_idle',
+CLIPS = ['idle', 'wake', 'listen', 'speak', 'confused', 'approve', 'resume', 'done', 'glasses_on', 'glasses_idle',
          'glasses_off', 'think', 'typing', 'read', 'cal_in', 'cal', 'home', 'battlow', 'charge',
          'offline', 'error', 'rest', 'notify']
 
