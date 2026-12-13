@@ -286,7 +286,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.55 ui-monospace,Menl
 <label for="abs_password">Audiobookshelf password</label><input id="abs_password" type="password" autocomplete="off"><small>The hub signs Audiobookshelf in on the watch for you.</small></div>
 <div id="pc" hidden><label for="pc_email">Pocket Casts email (optional) <span class="tag">Needs the cable</span></label><input id="pc_email" type="email" autocomplete="off" autocapitalize="off" spellcheck="false">
 <label for="pc_password">Pocket Casts password</label><input id="pc_password" type="password" autocomplete="off"><small>Pocket Casts plays without an account; signing in brings your subscriptions. Email accounts only, not "Sign in with Google".</small></div><small>You can add these any time later: open this window again and press Install add-ons.</small></fieldset>
-<button type="button" class="go" id="save">Save changes</button><small id="savehint">Sends only what you filled in. Works over the cable or Wi-Fi.</small>
+<button type="button" class="go" id="save">Save changes</button><small id="savehint">Sends only what you filled in. Works over the cable or Wi-Fi; app sign-ins need the cable.</small>
 <button type="button" class="go alt" id="addonly" hidden>Install add-ons only</button>
 <button class="go alt" id="go">Full setup <span class="tag">Needs the cable</span></button><small>For a new or reset watch: installs Kip, makes it the device owner, and pairs Muse.</small></form>
 <section id="out" hidden><strong id="status" role="status">Setting up…</strong><div id="todo" hidden><p></p><strong>Still to do for your plugins</strong><ul></ul></div><pre id="log"></pre><button class="go" id="back" hidden>Back</button></section>
@@ -351,7 +351,10 @@ $("save").onclick=async()=>{const b={wifi:$("wifi").value==="\\u0000"?$("name").
  b.plugins=P.map(([id])=>id+"="+(box(id).checked?1:0)).join(",");if(!box("lights").checked)b.tplink_user=b.tplink_password="";
  b.addons=chosen().filter(a=>a!=="google").join(",");
  $("save").disabled=true;let r;try{r=await api("save",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)})}catch(e){r={log:"The hub lost its connection."}}
- $("save").disabled=false;alert(r.log);for(const k of["wifi_password","token","tplink_password"])$(k).value=""};
+ $("save").disabled=false;for(const k of["wifi_password","token","tplink_password"])$(k).value="";
+ // App sign-ins run on the watch through setup, so Save starts that too when any are filled in and the cable is on.
+ if(linkNow==="usb"&&LOGINS.some(([,,key])=>$(key).value.trim())){$("addonly").click();return}
+ alert(r.log)};
 look();hub();
 </script></main></html>"""
 
