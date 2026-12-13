@@ -44,9 +44,16 @@ object SetupActions {
             // Setup types sign-ins by pasting: the watch's key handling drops or moves Shift on typed keys
             // ("@" came out as "2"). Base64 text to put on the clipboard; nothing clears it.
             "clip" -> {
-                val cm = app.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                cm.setPrimaryClip(android.content.ClipData.newPlainText("", if (arg.isNullOrEmpty()) "" else decode(arg)))
-                "ok"
+                // ClipboardManager needs a Looper, and setup calls arrive on a binder thread: set it on the main thread.
+                val text = if (arg.isNullOrEmpty()) "" else decode(arg)
+                val done = java.util.concurrent.CountDownLatch(1); var err: Throwable? = null
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    try {
+                        val cm = app.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        cm.setPrimaryClip(android.content.ClipData.newPlainText("", text))
+                    } catch (t: Throwable) { err = t } finally { done.countDown() }
+                }
+                if (!done.await(5, java.util.concurrent.TimeUnit.SECONDS)) "busy" else err?.let { "failed ${it.javaClass.simpleName}" } ?: "ok"
             }
             else -> "unknown method"
         }
