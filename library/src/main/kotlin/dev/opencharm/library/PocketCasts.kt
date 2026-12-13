@@ -50,15 +50,50 @@ class PocketCasts(private val http: Http, login: Login, private val saveLogin: (
     @Volatile var login: Login = login; private set
     private val titles = HashMap<String, Show>()
 
-    /** The shows you follow, by title. Older accounts' lists carry titles; otherwise they come from the cache. */
+    /**
+     * The shows you follow, in the order your phone shows them: your Pocket Casts sort setting (date
+     * added, name, latest episode or your own drag-and-drop order), with each folder's shows in the
+     * folder's place, sorted the folder's way. Older accounts' lists carry titles; otherwise they come
+     * from the show's public feed.
+     */
     fun shows(): List<Show> {
         val o = post("/user/podcast/list", """{"v":1}""").jsonObject
-        return o["podcasts"]?.jsonArray.orEmpty().mapNotNull { p ->
+        class Item(val show: Show?, val folder: String?, val pos: Int, val added: String, val latest: String, val title: String, val inFolder: String?)
+        val shows = o["podcasts"]?.jsonArray.orEmpty().mapNotNull { p ->
             val j = p.jsonObject
             val uuid = j.str("uuid") ?: return@mapNotNull null
             val title = j.str("title")
-            if (title != null) Show(uuid, title, j.str("author")).also { titles[uuid] = it } else show(uuid)
-        }.sortedBy { it.title.lowercase().removePrefix("the ") }
+            val show = if (title != null) Show(uuid, title, j.str("author")).also { titles[uuid] = it } else show(uuid) ?: return@mapNotNull null
+            Item(show, null, j.int("sortPosition") ?: 0, j.str("dateAdded") ?: "", j.str("lastEpisodePublished") ?: "", show.title,
+                j.str("folderUuid")?.takeIf { it.isNotBlank() && it != HOME_FOLDER })
+        }
+        val folders = o["folders"]?.jsonArray.orEmpty().mapNotNull { f ->
+            val j = f.jsonObject
+            val id = j.str("folderUuid") ?: return@mapNotNull null
+            Triple(Item(null, id, j.int("sortPosition") ?: 0, j.str("dateAdded") ?: "", shows.filter { it.inFolder == id }.maxOfOrNull { it.latest } ?: "",
+                j.str("name") ?: "", null), j.int("podcastsSortType"), id)
+        }
+        val gridOrder = try { sortSetting() } catch (_: Exception) { null }
+        val inFolders = folders.map { it.third }.toSet()
+        val top = shows.filter { it.inFolder == null || it.inFolder !in inFolders } + folders.map { it.first }
+        return sortItems(top, gridOrder, { it.pos }, { it.added }, { it.latest }, { it.title }).flatMap { item ->
+            if (item.folder == null) listOf(item.show!!)
+            else {
+                val sort = folders.first { it.third == item.folder }.second ?: gridOrder
+                sortItems(shows.filter { it.inFolder == item.folder }, sort, { it.pos }, { it.added }, { it.latest }, { it.title }).map { it.show!! }
+            }
+        }
+    }
+
+    /** Your "Sort podcasts by" setting, as Pocket Casts' server numbers it. */
+    private fun sortSetting(): Int? =
+        (post("/user/named_settings/update", """{"settings":{}}""").jsonObject["gridOrder"] as? JsonObject)?.get("value")?.let { (it as? JsonPrimitive)?.intOrNull }
+
+    private fun <T> sortItems(items: List<T>, order: Int?, pos: (T) -> Int, added: (T) -> String, latest: (T) -> String, title: (T) -> String): List<T> = when (order) {
+        SORT_NAME -> items.sortedBy { sortName(title(it)) }
+        SORT_LATEST_EPISODE -> items.sortedByDescending(latest)
+        SORT_DRAG_DROP -> items.sortedBy(pos)
+        else -> items.sortedByDescending(added) // date added, Pocket Casts' default (and for "recently played", which needs your play history)
     }
 
     /** A show's newest episodes (up to [limit]), with how far you've got in each. */
@@ -155,6 +190,11 @@ class PocketCasts(private val http: Http, login: Login, private val saveLogin: (
         const val CACHE = "https://podcast-api.pocketcasts.com"
         const val EPISODE = "episode:"
         const val UNPLAYED = 1; const val IN_PROGRESS = 2; const val PLAYED = 3
+        const val HOME_FOLDER = "home"
+        const val SORT_DATE_ADDED = 0; const val SORT_NAME = 1; const val SORT_LATEST_EPISODE = 2; const val SORT_DRAG_DROP = 3
+
+        /** How Pocket Casts sorts by name: no leading "The", no accents, any case. */
+        fun sortName(t: String) = java.text.Normalizer.normalize(t.lowercase().removePrefix("the "), java.text.Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
 
         /** A show's cover art, from Pocket Casts' public image server. */
         fun art(show: String) = "https://static.pocketcasts.com/discover/images/400/$show.jpg"

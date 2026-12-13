@@ -168,6 +168,28 @@ abstract class RoundScreen(protected val activity: LauncherActivity, private val
         }
     }
 
+    /** Square buttons with a big icon and a short name, three across: a menu you can tap without reading. */
+    protected fun menu(vararg items: Triple<Glyph.Kind, String, () -> Unit>) {
+        val side = u(25.0); val gap = u(2.2)
+        items.toList().chunked(3).forEach { rowItems ->
+            val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; tag = FISH }
+            rowItems.forEach { (g, label, go) ->
+                row.addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                    background = GradientDrawable().apply { cornerRadius = uf(4.0); setColor(Color.argb(34, 255, 255, 255)) }
+                    addView(ImageView(context).apply { setImageDrawable(Glyph(g, Color.WHITE)) }, LinearLayout.LayoutParams(u(10.0), u(10.0)))
+                    addView(TextView(context).apply {
+                        text = label; setTextColor(Color.argb(210, 255, 255, 255)); setTextSize(TypedValue.COMPLEX_UNIT_PX, uf(3.1)); gravity = Gravity.CENTER
+                        maxLines = 1; setPadding(0, u(1.2), 0, 0)
+                    })
+                    contentDescription = label
+                    isClickable = true; foreground = ripple(); setOnClickListener { Buzz.tick(context); go() }
+                }, LinearLayout.LayoutParams(side, side).apply { setMargins(gap / 2, gap / 2, gap / 2, gap / 2) })
+            }
+            list.addView(row, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        }
+    }
+
     /** A card: optional cover on the left, a title, a quieter line under it, and an optional mark on the right. */
     protected fun card(title: String, sub: String? = null, image: String? = null, mark: Glyph.Kind? = null, highlight: Boolean = false,
                        into: LinearLayout = list, art: Boolean = image != null, go: () -> Unit): View {
