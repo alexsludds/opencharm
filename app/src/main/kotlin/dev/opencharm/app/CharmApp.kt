@@ -50,7 +50,8 @@ class CharmApp : Application() {
         timers = Timers(this)
         lights = Lights(this, store, settings)
         player = ReplyPlayer(this) { director.onEvent(AgentEvent.Speaking(false)) }
-        muse = MuseProvider(this, store, CharmCommands(this), { settings.speakReplies }, { mp3 -> scope.launch { player.play(mp3) } })
+        muse = MuseProvider(this, store, CharmCommands(this), { settings.speakReplies }, { mp3 -> scope.launch { player.play(mp3) } },
+            sayOnWatch = { text -> if (!settings.quiet) voice.speak(text) })
         media = Media(this) { playing, title -> Telemetry.on("music", playing); director.setMusic(playing && plugins.isOn("listening"), title) }
         media.start()
         scope.launch {

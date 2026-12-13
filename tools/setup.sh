@@ -149,6 +149,11 @@ sh_ cmd package resolve-activity --brief -a android.intent.action.MAIN -c androi
 ok "Microphone, notifications and storage granted; Kip is the home screen"
 
 TTS="$(sh_ settings get secure tts_default_synth)"
+if { [ -z "$TTS" ] || [ "$TTS" = "null" ]; } && sh_ pm path com.google.android.tts | grep -q package:; then
+  # Muse sends replies as text, so Kip reads them aloud with the watch's own engine.
+  sh_ settings put secure tts_default_synth com.google.android.tts
+  TTS="$(sh_ settings get secure tts_default_synth)"
+fi
 if [ -z "$TTS" ] || [ "$TTS" = "null" ]; then
   warn "No text-to-speech engine is set. Offline voice needs one:"
   echo "  install \"Speech Services by Google\" from the Play Store later."
