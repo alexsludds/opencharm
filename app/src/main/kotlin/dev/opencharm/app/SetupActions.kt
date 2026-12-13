@@ -40,6 +40,16 @@ object SetupActions {
             "status" -> "ok wifi=${onWifi(app)} token=${!app.muse.sdkToken.isNullOrEmpty()} paired=${app.muse.paired} muse=${app.director.conn}" +
             " battery=${app.director.batteryPercent} charging=${app.director.isCharging} build=${app.updater.installedCode / 10} owner=${(app.getSystemService(Context.DEVICE_POLICY_SERVICE) as android.app.admin.DevicePolicyManager).isDeviceOwnerApp(app.packageName)}" +
                 " music=${app.sources.jellyfin != null} books=${app.sources.books != null} podcasts=${app.sources.podcasts != null}"
+            // For Kip Hub's listening page: when each service last synced (epoch ms, 0 never, -1 not signed in) and what's downloaded.
+            "listening" -> {
+                val s = app.sources
+                fun at(signedIn: Boolean, k: String) = if (signedIn) s.syncedAt(k) else -1
+                val last = s.lastPlayed()
+                "ok music=${at(s.jellyfin != null, "music")} books=${at(s.books != null, "books")} podcasts=${at(s.podcasts != null, "podcasts")}" +
+                    " episodes=${s.downloads.downloaded().size} mb=${s.downloads.usedMb()} checked=${s.downloads.lastAt} auto=${s.downloads.shows().size}" +
+                    " upnext=${s.downloads.upNext} wifionly=${s.downloads.wifiOnly} keep=${s.downloads.keep}" +
+                    " last=${last?.let { android.util.Base64.encodeToString(it.track.title.toByteArray(), android.util.Base64.NO_WRAP) } ?: ""} lastat=${last?.at ?: 0}"
+            }
             "addons" -> "ok " + Addons.all.joinToString(",") { "${it.id}=${if (Addons.installed(app, it)) 1 else 0}" }
             "addon" -> Addons.byId(arg)?.let { Addons.install(app, it) } ?: "unknown add-on"
             // Setup types sign-ins by pasting: the watch's key handling drops or moves Shift on typed keys

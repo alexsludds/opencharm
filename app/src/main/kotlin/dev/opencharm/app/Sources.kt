@@ -59,6 +59,10 @@ class Sources(private val context: Context, private val store: SecureStore, val 
     fun useForTests(music: Jellyfin?, audiobooks: Audiobookshelf?, pocketCasts: PocketCasts?) { jellyfin = music; books = audiobooks; podcasts = pocketCasts }
     private var lastEpisodeSync = 0L
 
+    /** When each service last took an update from the watch, for Kip Hub's status page. */
+    fun syncedAt(service: String) = playPrefs.getLong("synced.$service", 0)
+    private fun synced(service: String) = playPrefs.edit().putLong("synced.$service", System.currentTimeMillis()).apply()
+
     /** The book being listened to, and how much has been heard since the server was last told. */
     var book: Audiobookshelf.Session? = null; private set
     private var heardMs = 0L
@@ -120,7 +124,7 @@ class Sources(private val context: Context, private val store: SecureStore, val 
         player.onProgress = { t, pos, stopped ->
             rememberLast(t, pos)
             val j = jellyfin
-            if (j != null && t.id.startsWith(Jellyfin.SONG)) work.execute { j.reportPlaying(t, pos, stopped) }
+            if (j != null && t.id.startsWith(Jellyfin.SONG)) work.execute { try { j.reportPlaying(t, pos, stopped); synced("music") } catch (_: Exception) {} }
             if (stopped && t.id.startsWith(Audiobookshelf.BOOK)) syncBook()
             if (stopped && t.id.startsWith(PocketCasts.EPISODE)) syncEpisode(t, pos)
         }
@@ -165,7 +169,7 @@ class Sources(private val context: Context, private val store: SecureStore, val 
         val at = player.bookPositionMs; val heard = heardMs / 1000
         if (at == sentAt && heard == 0L) return // paused, nothing new
         heardMs -= heard * 1000; sentAt = at
-        work.execute { try { a.sync(b.id, at, heard, b.durationMs) } catch (_: Exception) {} }
+        work.execute { try { a.sync(b.id, at, heard, b.durationMs); synced("books") } catch (_: Exception) {} }
     }
 
     private fun closeBook() {
@@ -173,7 +177,7 @@ class Sources(private val context: Context, private val store: SecureStore, val 
         val a = books
         book = null
         val at = if (playingBook()) player.bookPositionMs else sentAt.takeIf { it >= 0 } ?: b.currentMs
-        if (a != null) work.execute { try { a.close(b.id, at, heardMs / 1000, b.durationMs) } catch (_: Exception) {} }
+        if (a != null) work.execute { try { a.close(b.id, at, heardMs / 1000, b.durationMs); synced("books") } catch (_: Exception) {} }
         heardMs = 0
     }
 
@@ -186,7 +190,7 @@ class Sources(private val context: Context, private val store: SecureStore, val 
         lastEpisodeSync = System.currentTimeMillis()
         val played = t.durationMs > 0 && pos >= t.durationMs - 30_000
         work.execute {
-            try { pc.update(t, pos, played) } catch (_: Exception) {}
+            try { pc.update(t, pos, played); synced("podcasts") } catch (_: Exception) {}
             if (played) { val id = t.id.removePrefix(PocketCasts.EPISODE); if (player.current?.id != t.id) downloads.delete(id) }
         }
     }
