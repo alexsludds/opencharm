@@ -101,6 +101,7 @@ class PodcastsScreen(activity: LauncherActivity, onClose: () -> Unit) : RoundScr
     /** Hold an episode: everything you can do with it, as big squares. */
     private fun episodeMenu(e: PocketCasts.Episode) {
         header(null)
+        hideMiniPlayer()
         list.addView(text(e.title, 4.0, bold = true, lines = 3).apply { setPadding(u(6.0), 0, u(6.0), u(.6)) })
         list.addView(text(listOfNotNull(e.showTitle, e.durationMs.takeIf { it > 0 }?.let(::length)).joinToString("  ·  "), 3.1, alpha = 140, lines = 1)
             .apply { setPadding(0, 0, 0, u(2.0)) })

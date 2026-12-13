@@ -56,6 +56,9 @@ abstract class RoundScreen(protected val activity: LauncherActivity, private val
     protected val list = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
     private val mini = MiniPlayer()
     private var nowPage: NowPlaying? = null
+    /** A page that fills the bottom of the circle hides the small player. */
+    private var miniHidden = false
+    protected fun hideMiniPlayer() { miniHidden = true; mini.update() }
 
     private class Page(val show: () -> Unit)
     private val pages = ArrayList<Page>()
@@ -116,6 +119,7 @@ abstract class RoundScreen(protected val activity: LauncherActivity, private val
     protected fun header(title: String? = label) {
         list.removeAllViews()
         generation++
+        miniHidden = false; mini.update()
         if (title != null) list.addView(caption(title).apply { setPadding(0, 0, 0, u(2.5)) })
     }
 
@@ -491,7 +495,7 @@ abstract class RoundScreen(protected val activity: LauncherActivity, private val
 
         fun update() {
             val t = player.current
-            val show = t != null && playingHere && nowPage == null
+            val show = t != null && playingHere && nowPage == null && !miniHidden
             if (show != (visibility == VISIBLE)) {
                 visibility = if (show) VISIBLE else GONE
                 if (show) { scaleX = .6f; scaleY = .6f; animate().scaleX(1f).scaleY(1f).setDuration(200).start() }
