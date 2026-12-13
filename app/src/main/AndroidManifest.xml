@@ -43,6 +43,11 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- The LOKMAT's system UI opens a charging animation this way; see LauncherActivity.enterKiosk. -->
+            <intent-filter>
+                <action android:name="com.hsc.action.CHARING" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
         </activity>
 
         <activity
