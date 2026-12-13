@@ -79,14 +79,14 @@ class LauncherScreensTest {
         val d = app.director
         inst.runOnMainSync { d.onEvent(AgentEvent.ApprovalElsewhere(true)); Buzz.attention(ctx, quiet = false) }
         SystemClock.sleep(1500)
-        assertEquals("approve", d.face.value.state.id)
+        assertEquals("Approve in the Muse app", d.face.value.status)
         // The end of a turn must not replace it.
         inst.runOnMainSync { d.onEvent(AgentEvent.TurnDone) }
-        assertEquals("approve", d.face.value.state.id)
+        assertEquals("Approve in the Muse app", d.face.value.status)
         shot("00-approval-waiting")
         device.click(device.displayWidth / 2, device.displayHeight / 2)
         SystemClock.sleep(800)
-        assertFalse("a tap hides it", d.face.value.state.id == "approve")
+        assertFalse("a tap hides it", d.face.value.status == "Approve in the Muse app")
     }
 
     @Test fun walkThroughScreens() {
