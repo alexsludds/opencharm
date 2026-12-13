@@ -41,6 +41,8 @@ class LauncherActivity : Activity(), PluginUi {
     private var talkFrom = 0L          // when the current hold started recording
     private var keyClaimed = false     // this button press already did something on the way down
     private var touchTalk = false      // the current touch is a hold to talk
+    private var touchX = 0f
+    private lateinit var tiles: MediaTiles
     private var touchY = 0f            // where the current touch started, for swipe-up
     private var pluginHold: Alert? = null  // a hold that a plugin took (dictating a reply)
     private var offlineHold = false        // a hold handled on the watch (no agent)
@@ -60,9 +62,10 @@ class LauncherActivity : Activity(), PluginUi {
         app.media.opener = { openOutside(it) }
         live = java.lang.ref.WeakReference(this)
         panel = Panel(this)
+        tiles = MediaTiles(this)
         root = android.widget.FrameLayout(this).apply {
             setBackgroundColor(android.graphics.Color.BLACK)
-            addView(kip); addView(panel)
+            addView(kip); addView(tiles); addView(panel)
         }
         setContentView(root)
         kip.subtitle = app.provider.name
@@ -156,13 +159,18 @@ class LauncherActivity : Activity(), PluginUi {
     private fun onTouch(e: MotionEvent): Boolean {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                touchTalk = false; touchY = e.y
+                touchTalk = false; touchY = e.y; touchX = e.x
                 if (!answering() && app.settings.holdScreenToTalk) main.postDelayed(touchHold, HOLD_MS)
             }
             MotionEvent.ACTION_MOVE -> {
                 // Swipe up from the lower half opens the panel.
                 if (!touchTalk && touchY > kip.height * .45f && touchY - e.y > kip.height * .12f) {
                     main.removeCallbacks(touchHold); touchY = -1f; panel.open()
+                }
+                // Swipe left or right: the music, podcast and audiobook tiles.
+                val dx = e.x - touchX
+                if (!touchTalk && touchY >= 0 && !answering() && kotlin.math.abs(dx) > kip.width * .14f && kotlin.math.abs(dx) > 1.5f * kotlin.math.abs(e.y - touchY)) {
+                    main.removeCallbacks(touchHold); touchY = -1f; tiles.open(fromRight = dx < 0)
                 }
             }
             MotionEvent.ACTION_UP -> {
@@ -225,6 +233,11 @@ class LauncherActivity : Activity(), PluginUi {
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (overlay != null && keyCode != KeyEvent.KEYCODE_VOLUME_UP && keyCode != KeyEvent.KEYCODE_VOLUME_DOWN) {
             if (event.repeatCount == 0) closeOverlay()
+            keyClaimed = true
+            return true
+        }
+        if (tiles.isOpen && keyCode != KeyEvent.KEYCODE_VOLUME_UP && keyCode != KeyEvent.KEYCODE_VOLUME_DOWN) {
+            if (event.repeatCount == 0) tiles.close()
             keyClaimed = true
             return true
         }
@@ -364,7 +377,7 @@ class LauncherActivity : Activity(), PluginUi {
         }
     }
 
-    override fun onBackPressed() { if (overlay != null) closeOverlay() else if (panel.isOpen) panel.back() }
+    override fun onBackPressed() { if (overlay != null) closeOverlay() else if (tiles.isOpen) tiles.close() else if (panel.isOpen) panel.back() }
 
     // ---------------------------------------------------------------- PluginUi
 
