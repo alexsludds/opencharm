@@ -70,7 +70,7 @@ class MediaTiles(private val activity: LauncherActivity) : FrameLayout(activity)
         if (tiles.isEmpty()) {
             grid.addView(TextView(context).apply {
                 text = "No players yet.\nAdd music, podcasts or audiobooks in the setup window on your Mac."
-                setTextColor(Color.argb(200, 255, 255, 255)); textSize = 15f; gravity = Gravity.CENTER
+                setTextColor(Color.argb(200, 255, 255, 255)); setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, u(4.6).toFloat()); gravity = Gravity.CENTER
                 setPadding(u(14.0), 0, u(14.0), u(4.0))
             })
         }
@@ -96,7 +96,7 @@ class MediaTiles(private val activity: LauncherActivity) : FrameLayout(activity)
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.argb(40, 255, 255, 255)) }
         }, LinearLayout.LayoutParams(d, d))
         addView(TextView(context).apply {
-            text = label; setTextColor(Color.WHITE); textSize = 14f; typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+            text = label; setTextColor(Color.WHITE); setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, u(4.3).toFloat()); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
             setPadding(0, u(1.5), 0, 0)
         })
         contentDescription = label
