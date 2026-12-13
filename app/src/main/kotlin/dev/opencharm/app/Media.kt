@@ -80,13 +80,12 @@ class Media(private val context: Context, private val onPlaying: (Boolean, Strin
     /** The apps setup installs, then the ones people may already use. */
     enum class Kind(val label: String, vararg val packages: String) {
         MUSIC("Music", JELLIFY, "com.unicornsonlsd.finamp"),
-        PODCASTS("Podcasts", ANTENNAPOD, POCKET_CASTS),
+        PODCASTS("Podcasts", POCKET_CASTS),
         BOOKS("Audiobooks", AUDIOBOOKSHELF),
     }
 
     companion object {
         const val POCKET_CASTS = "au.com.shiftyjelly.pocketcasts"
-        const val ANTENNAPOD = "de.danoeh.antennapod"
         const val JELLIFY = "com.cosmonautical.jellify"
         const val AUDIOBOOKSHELF = "com.audiobookshelf.app"
     }

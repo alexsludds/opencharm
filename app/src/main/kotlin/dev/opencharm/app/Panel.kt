@@ -249,8 +249,13 @@ class Panel(private val activity: LauncherActivity) : FrameLayout(activity) {
         for (kind in Media.Kind.values()) {
             val pkg = app.media.player(kind)
             val name = pkg?.let { p -> try { context.packageManager.getApplicationLabel(context.packageManager.getApplicationInfo(p, 0)).toString() } catch (_: Exception) { p } }
-            addView(if (pkg == null) row(kind.label, "Not installed; run setup with Listening on").apply { alpha = .45f }
-                    else row(kind.label, name ?: "") { close(); app.media.open(kind) })
+            addView(when {
+                pkg != null -> row(kind.label, name ?: "") { close(); app.media.open(kind) }
+                kind == Media.Kind.PODCASTS -> row(kind.label, "Get Pocket Casts from the Play Store") {
+                    close(); activity.openOutside(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("market://details?id=" + Media.POCKET_CASTS)))
+                }
+                else -> row(kind.label, "Not installed; add it in the setup window's Add-ons").apply { alpha = .45f }
+            })
         }
         addView(row("Earbuds", "Pair Bluetooth headphones") { close(); activity.openOutside(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)) })
     }

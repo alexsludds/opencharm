@@ -36,15 +36,54 @@ kip()  { local i out; for i in 1 2 3 4 5; do online
            case "$out" in *result=*) out="${out#*result=}"; printf '%s' "${out%%\}*}"; return 0 ;; esac; sleep 2; done; printf 'no answer'; }
 sh_()  { online; adb shell "$@" | tr -d '\r'; }
 
+# Add-ons: optional apps, also installable later with ADDONS_ONLY=1 (the setup window's "Install add-ons").
+# google = sign in to a Google account on the watch (needed for Play Store add-ons).
+addons() {
+  [ -n "$ADDONS" ] || return 0
+  bold "Add-ons"
+  has_google() { [ "$(sh_ dumpsys account | grep -cE "Account \\{name=.*, type=com\\.google\\}")" -gt 0 ]; }
+  installed() { [ "$(sh_ pm list packages "$1" | grep -c "package:$1\$")" -gt 0 ]; }
+  # Waits up to 15 minutes for something the user does on the watch.
+  wait_for() { local i; for i in $(seq 1 180); do "$@" && return 0; sleep 5; done; return 1; }
+  kip_open() { case "$(kip open --arg "$1")" in ok) return 0 ;; *) warn "Kip wasn't on screen. Press the watch's button to bring Kip back, then try again."; return 1 ;; esac; }
+  case ",$ADDONS," in *,google,*|*,pocketcasts,*)
+    if has_google; then ok "Signed in to Google"
+    elif kip_open google; then
+      echo "  Sign in to your Google account on the watch now. Setup waits here."
+      if wait_for has_google; then ok "Signed in to Google"; else warn "No Google account yet. Run the add-ons again once you've signed in."; fi
+    fi ;;
+  esac
+  gh_apk() { curl -fsSL "https://api.github.com/repos/$1/releases" 2>/dev/null | grep -o '"browser_download_url": *"[^"]*"' | cut -d'"' -f4 | grep -E "$2" | head -1; }
+  get_apk() { # package, name, url; official GitHub releases only
+    if installed "$1"; then ok "$2 already installed"; return; fi
+    if [ -n "$3" ] && curl -fsSL -o "$WORK/$1.apk" "$3" 2>/dev/null \
+      && { adb install -r "$WORK/$1.apk" >/dev/null 2>&1 || { online; adb install -r "$WORK/$1.apk" >/dev/null 2>&1; }; }; then ok "$2 installed"
+    else warn "Couldn't install $2. Try the add-ons again later."; fi
+    rm -f "$WORK/$1.apk"
+  }
+  case ",$ADDONS," in *,jellify,*) get_apk com.cosmonautical.jellify "Jellify (music from Jellyfin)" "$(gh_apk Jellify-Music/App 'arm64-v8a-release\.apk$')" ;; esac
+  case ",$ADDONS," in *,audiobookshelf,*) get_apk com.audiobookshelf.app "Audiobookshelf" "$(gh_apk advplyr/audiobookshelf-app '/app-release\.apk$')" ;; esac
+  case ",$ADDONS," in *,pocketcasts,*)
+    if installed au.com.shiftyjelly.pocketcasts; then ok "Pocket Casts already installed"
+    elif ! has_google; then warn "Pocket Casts needs a Google account on the watch first"
+    elif kip_open store:au.com.shiftyjelly.pocketcasts; then
+      echo "  Tap Install on the watch's Play Store page. Setup waits here."
+      if wait_for installed au.com.shiftyjelly.pocketcasts; then ok "Pocket Casts installed"; else warn "Pocket Casts isn't installed yet"; fi
+    fi ;;
+  esac
+  echo "  Sign in to each app on the watch: swipe up on Kip > Listening."
+}
+
 bold "Your details (press Enter to skip one that's already set)"
-WIFI_NAME=""; WIFI_PASS=""; TOKEN=""; TP_USER=""; TP_PASS=""; PLUGINS=""
+WIFI_NAME=""; WIFI_PASS=""; TOKEN=""; TP_USER=""; TP_PASS=""; PLUGINS=""; ADDONS="${ADDONS:-}"
 if [ -n "${SETUP_FD:-}" ]; then # from setup_gui.py, through a pipe
   IFS= read -r WIFI_NAME <&"$SETUP_FD"; IFS= read -r WIFI_PASS <&"$SETUP_FD"; IFS= read -r TOKEN <&"$SETUP_FD"
   IFS= read -r TP_USER <&"$SETUP_FD"; IFS= read -r TP_PASS <&"$SETUP_FD"
   IFS= read -r PLUGINS <&"$SETUP_FD" || true # such as signal=1,lights=0
+  IFS= read -r ADDONS <&"$SETUP_FD" || true  # such as google,pocketcasts,jellify
   eval "exec $SETUP_FD<&-"
   ok "Received from the setup window"
-else
+elif [ "${ADDONS_ONLY:-}" != 1 ]; then
   read -r -p "  Wi-Fi name: " WIFI_NAME </dev/tty || true
   [ -z "$WIFI_NAME" ] || WIFI_PASS="$(secret "Wi-Fi password (hidden; Enter if it has none)")"
   TOKEN="$(secret "Muse SDK token from gadgets.muse.ai (hidden)")"
@@ -76,6 +115,11 @@ fi
 MODEL="$(sh_ getprop ro.product.model)"; SDK="$(sh_ getprop ro.build.version.sdk)"
 ok "Connected: $MODEL (Android API $SDK)"
 [ "$SDK" -ge 27 ] || die "This launcher needs Android 8.1 (API 27) or newer"
+
+if [ "${ADDONS_ONLY:-}" = 1 ]; then
+  sh_ pm list packages "$PKG" | grep -q "package:$PKG\$" || die "Kip isn't on this watch yet. Run the full setup first."
+  addons; bold "Done"; exit 0
+fi
 
 bold "3/8  Download the latest release"
 API="https://api.github.com/repos/$REPO/releases/latest"
@@ -179,23 +223,6 @@ elif curl -fsSL -o "$WORK/tailscale.apk" "https://pkgs.tailscale.com/stable/tail
   && { adb install -r "$WORK/tailscale.apk" >/dev/null 2>&1 || { online; adb install -r "$WORK/tailscale.apk" >/dev/null 2>&1; }; }; then ok "Tailscale installed"
 else warn "Couldn't install Tailscale; get it from the Play Store later."; fi
 
-case ",$PLUGINS," in *,listening=1,*)
-  # Official builds only: GitHub releases and F-Droid.
-  get_apk() { # package, name, url
-    if sh_ pm list packages "$1" | grep -q "package:$1\$"; then ok "$2 already installed"; return; fi
-    if [ -n "$3" ] && curl -fsSL -o "$WORK/$1.apk" "$3" 2>/dev/null \
-      && { adb install -r "$WORK/$1.apk" >/dev/null 2>&1 || { online; adb install -r "$WORK/$1.apk" >/dev/null 2>&1; }; }; then ok "$2 installed"
-    else warn "Couldn't install $2; run setup again to retry."; fi
-    rm -f "$WORK/$1.apk"
-  }
-  gh_apk() { curl -fsSL "https://api.github.com/repos/$1/releases" 2>/dev/null | grep -o '"browser_download_url": *"[^"]*"' | cut -d'"' -f4 | grep -E "$2" | head -1; }
-  AP_VC="$(curl -fsSL https://f-droid.org/api/v1/packages/de.danoeh.antennapod 2>/dev/null | grep -o '"suggestedVersionCode":[0-9]*' | cut -d: -f2)"
-  get_apk com.cosmonautical.jellify "Jellify (music)" "$(gh_apk Jellify-Music/App 'arm64-v8a-release\.apk$')"
-  get_apk de.danoeh.antennapod "AntennaPod (podcasts)" "${AP_VC:+https://f-droid.org/repo/de.danoeh.antennapod_$AP_VC.apk}"
-  get_apk com.audiobookshelf.app "Audiobookshelf" "$(gh_apk advplyr/audiobookshelf-app '/app-release\.apk$')"
-  ;;
-esac
-
 bold "8/8  Muse"
 if [ -n "$TOKEN" ]; then
   GOT="$(kip token --arg "$(b64 "$TOKEN")")"; TOKEN=""
@@ -228,6 +255,8 @@ TXT
 esac
 online
 adb shell am start -n "$PKG/.LauncherActivity" >/dev/null
+
+addons
 
 bold "Done"
 cat <<TXT

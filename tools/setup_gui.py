@@ -13,15 +13,22 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 RAW = "https://raw.githubusercontent.com/alexsludds/opencharm/main/tools/setup.sh"
 KEY = secrets.token_urlsafe(24)
-FIELDS = ("wifi", "wifi_password", "token", "tplink_user", "tplink_password", "plugins")
+FIELDS = ("wifi", "wifi_password", "token", "tplink_user", "tplink_password", "plugins", "addons")
 # id, name, what it does, what is left to do by hand after setup. Ids match PluginHost in Plugins.kt.
 PLUGINS = (
     ("signal", "Signal", "Message alerts, read aloud, dictated replies", "Install Signal on the watch and link it: on your phone, Signal > Settings > Linked devices."),
     ("whatsapp", "WhatsApp", "Message alerts, read aloud, dictated replies", "Open WhatsApp on the watch and link it: on your phone, WhatsApp > Settings > Linked devices."),
     ("twofa", "Codes", "Two-factor codes behind a PIN", "On the watch, swipe up > Plugins > Codes to set a PIN and import your codes."),
     ("lights", "Lights", "TP-Link Kasa plugs and bulbs", ""),
-    ("listening", "Listening", "Podcasts, music and audiobooks", "Setup installs Jellify (music), AntennaPod (podcasts) and Audiobookshelf. Open each from Kip's panel > Listening and sign in to your servers, then pair earbuds."),
+    ("listening", "Listening", "Podcasts, music and audiobooks", "Add your players under Add-ons, then sign in to each on the watch: swipe up on Kip > Listening. Pair earbuds there too."),
     ("timers", "Timers", "Timers and alarms", ""),
+)
+# id, name, what it is, package on the watch (None: a Google account). Ids match addons() in setup.sh.
+ADDONS = (
+    ("google", "Google account", "Sign in on the watch; needed for Play Store apps", None),
+    ("pocketcasts", "Pocket Casts", "Podcasts, from the Play Store", "au.com.shiftyjelly.pocketcasts"),
+    ("audiobookshelf", "Audiobookshelf", "Audiobooks from your server", "com.audiobookshelf.app"),
+    ("jellify", "Jellify", "Music from your Jellyfin server", "com.cosmonautical.jellify"),
 )
 lock = threading.Lock()
 run = {"state": "idle", "log": ""}
@@ -56,10 +63,21 @@ def parse_plugins(text):
     return {k: v == "1" for k, v in (p.split("=") for p in m.group(1).split(","))} if m else {}
 
 
+def installed_addons():
+    """Add-on ids already on the watch."""
+    pkgs = set(re.findall(r"package:(\S+)", adb("pm list packages")))
+    have = {a[0] for a in ADDONS if a[3] in pkgs}
+    if re.search(r"Account \{name=[^}]*, type=com\.google\}", adb("dumpsys account")):
+        have.add("google")
+    return sorted(have)
+
+
 def networks():
     if "1" not in adb("getprop sys.boot_completed"):
-        return {"watch": False, "networks": [], "plugins": {}}
+        return {"watch": False, "networks": [], "plugins": {}, "addons": [], "kip": False}
     plugins = parse_plugins(adb("content call --uri content://dev.opencharm.setup --method plugins"))
+    addons = installed_addons()
+    kip = "package:dev.opencharm.app" in adb("pm list packages dev.opencharm.app")
     adb("svc wifi enable; input keyevent 224")  # it only scans with the screen on
     found = []
     for _ in range(8):
@@ -68,7 +86,7 @@ def networks():
             break
         adb("input keyevent 224")
         time.sleep(2)
-    return {"watch": True, "networks": found, "plugins": plugins}
+    return {"watch": True, "networks": found, "plugins": plugins, "addons": addons, "kip": kip}
 
 
 def setup_script():
@@ -82,14 +100,14 @@ def setup_script():
     return path
 
 
-def run_setup(values):
+def run_setup(values, addons_only=False):
     try:
         r, w = os.pipe()
         os.write(w, "".join(values[k] + "\n" for k in FIELDS).encode())
         os.close(w)
         values.clear()
         p = subprocess.Popen(["bash", setup_script()], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                             env={**os.environ, "SETUP_FD": str(r)}, pass_fds=(r,))
+                             env={**os.environ, "SETUP_FD": str(r), "ADDONS_ONLY": "1" if addons_only else ""}, pass_fds=(r,))
         os.close(r)
         while True:
             chunk = os.read(p.stdout.fileno(), 4096)
@@ -116,7 +134,7 @@ form,#out{background:var(--card);border:1px solid var(--line);border-radius:14px
 label{display:block;font-weight:600;margin:16px 0 6px}label:first-child{margin-top:0}small{display:block;color:var(--soft);margin-top:6px}
 input,select{width:100%;font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink)}
 button{font:inherit;cursor:pointer}.pw{position:relative}.pw input{padding-right:68px}.pw button{position:absolute;right:4px;top:4px;bottom:4px;min-width:56px;border:0;border-radius:7px;background:none;color:var(--go);font-size:14px;font-weight:600}.go{width:100%;margin-top:22px;padding:12px;border:0;border-radius:10px;background:var(--go);color:var(--on);font-weight:650}
-.go:disabled{opacity:.5;cursor:default}.link{border:0;background:none;color:var(--go);padding:6px 0}fieldset{border:0;padding:0;margin:20px 0 0}legend{font-weight:600;padding:0;margin-bottom:2px}
+.alt{background:none;color:var(--go);border:1px solid var(--go);margin-top:10px}.done{opacity:.6}.go:disabled{opacity:.5;cursor:default}.link{border:0;background:none;color:var(--go);padding:6px 0}fieldset{border:0;padding:0;margin:20px 0 0}legend{font-weight:600;padding:0;margin-bottom:2px}
 .pl{display:flex;gap:12px;align-items:flex-start;font-weight:400;margin:0;padding:9px 0;border-bottom:1px solid var(--line);cursor:pointer}.pl input{width:18px;height:18px;margin:3px 0 0;accent-color:var(--go);flex:none}.pl b{font-weight:600}.pl small{margin:0}
 #tplink{padding:10px 0 14px 30px;border-bottom:1px solid var(--line)}#todo ul{margin:6px 0 0;padding-left:20px}#todo li{margin:4px 0}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.55 ui-monospace,Menlo,monospace;margin:12px 0 0}:focus-visible{outline:2px solid var(--go);outline-offset:2px}
@@ -129,17 +147,24 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.55 ui-monospace,Menl
 <fieldset><legend>Plugins</legend><div id="plugins"></div><small>You can change these later on the watch: swipe up &gt; Plugins.</small></fieldset>
 <div id="tplink" hidden><label for="tplink_user">TP-Link email (optional)</label><input id="tplink_user" autocomplete="off" autocapitalize="off" spellcheck="false">
 <label for="tplink_password">TP-Link password (optional)</label><input id="tplink_password" type="password" autocomplete="off"><small>Only needed to control the lights away from home.</small></div>
-<button class="go" id="go">Set up the watch</button></form>
+<fieldset><legend>Add-ons</legend><div id="addons"></div><small>You can add these any time later: open this window again and press Install add-ons.</small></fieldset>
+<button class="go" id="go">Set up the watch</button><button type="button" class="go alt" id="addonly" hidden>Install add-ons only</button></form>
 <section id="out" hidden><strong id="status" role="status">Setting up…</strong><div id="todo" hidden><p></p><strong>Still to do for your plugins</strong><ul></ul></div><pre id="log"></pre><button class="go" id="back" hidden>Back</button></section>
 <script>
 const P=__PLUGINS__,$=i=>document.getElementById(i),K="__KEY__",api=(p,o)=>fetch("/"+K+"/"+p,o).then(r=>r.json());
-const box=id=>$("p_"+id);let touched=false;
+const A=__ADDONS__,abox=id=>$("a_"+id);const box=id=>$("p_"+id);let touched=false;
+for(const[id,name,what]of A){const l=document.createElement("label"),c=document.createElement("input"),s=document.createElement("span"),b=document.createElement("b"),t=document.createElement("small");
+ l.className="pl";l.id="al_"+id;c.type="checkbox";c.id="a_"+id;b.textContent=name;t.textContent=what;s.append(b,t);l.append(c,s);$("addons").append(l)}
+const chosen=()=>A.map(a=>a[0]).filter(id=>abox(id).checked&&!abox(id).disabled);
+abox("pocketcasts").addEventListener("change",()=>{if(abox("pocketcasts").checked&&!abox("google").disabled)abox("google").checked=true});
 for(const[id,name,what]of P){const l=document.createElement("label"),c=document.createElement("input"),s=document.createElement("span"),b=document.createElement("b"),t=document.createElement("small");
  l.className="pl";c.type="checkbox";c.id="p_"+id;c.checked=true;c.onchange=()=>{touched=true;lights()};b.textContent=name;t.textContent=what;s.append(b,t);l.append(c,s);$("plugins").append(l);if(id==="lights")$("plugins").append($("tplink"))}
 function lights(){$("tplink").hidden=!box("lights").checked}lights();
 async function look(){const s=$("wifi");s.replaceChildren(new Option("Looking for networks…",""));$("again").disabled=true;
  let r={watch:false,networks:[]};try{r=await api("networks")}catch(e){}$("again").disabled=false;
  if(!touched)for(const[id]of P)if(id in(r.plugins||{}))box(id).checked=r.plugins[id];lights();
+ for(const[id]of A){const have=(r.addons||[]).includes(id);abox(id).disabled=have;if(have)abox(id).checked=true;$("al_"+id).classList.toggle("done",have);if(have)$("al_"+id).querySelector("small").textContent="Already on the watch"}
+ $("addonly").hidden=!r.kip;
  s.replaceChildren(new Option(r.watch?"Choose a network":"Watch not found. Check the cradle","") );
  for(const n of r.networks){const o=new Option(n.name+(n.supported?(n.secure?"":" (open)"):" (needs a username, join on the watch)"),n.name);o.disabled=!n.supported;s.add(o)}
  s.add(new Option("Other network…","\\u0000"));pick()}
@@ -149,14 +174,20 @@ for(const i of document.querySelectorAll("input[type=password]")){const w=docume
  const set=s=>{i.type=s?"text":"password";b.textContent=s?"Hide":"Show";b.setAttribute("aria-label",(s?"Hide ":"Show ")+n)};
  b.onclick=()=>set(i.type==="password");set(false);w.append(i,b)}
 $("wifi").onchange=pick;$("again").onclick=look;
+$("addonly").onclick=async()=>{if(!chosen().length){alert("Choose an add-on first.");return}
+ const b={addons:chosen().join(","),addons_only:true};
+ try{await api("start",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)})}catch(e){alert("The setup window lost its connection. Open it again.");return}
+ $("f").hidden=true;$("out").hidden=false;$("back").hidden=true;$("status").textContent="Installing add-ons…";poll()};
 $("f").onsubmit=async e=>{e.preventDefault();const b={wifi:$("wifi").value==="\\u0000"?$("name").value:$("wifi").value};
  for(const k of["wifi_password","token","tplink_user","tplink_password"])b[k]=$(k).value;
- b.plugins=P.map(([id])=>id+"="+(box(id).checked?1:0)).join(",");if(!box("lights").checked)b.tplink_user=b.tplink_password="";
+ b.plugins=P.map(([id])=>id+"="+(box(id).checked?1:0)).join(",");b.addons=chosen().join(",");if(!box("lights").checked)b.tplink_user=b.tplink_password="";
  if(!b.wifi&&!confirm("No Wi-Fi network chosen. Continue without one?"))return;
  $("go").disabled=true;try{await api("start",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)})}catch(e){$("go").disabled=false;alert("The setup window lost its connection. Open it again.");return}
  $("go").disabled=false;$("f").hidden=true;$("out").hidden=false;$("back").hidden=true;$("status").textContent="Setting up…";poll()};
 async function poll(){let r;try{r=await api("progress")}catch(e){$("status").textContent="The setup window was closed.";return}
- $("log").textContent=r.log.trim();if(r.state==="running"){if(/Waiting for the Muse app/.test(r.log))$("status").textContent="Now add the watch in the Muse app";return setTimeout(poll,1000)}
+ $("log").textContent=r.log.trim();if(r.state==="running"){if(/Waiting for the Muse app/.test(r.log))$("status").textContent="Now add the watch in the Muse app";
+ if(/Sign in to your Google account on the watch now/.test(r.log)&&!/Signed in to Google/.test(r.log.split("Sign in to your Google")[1]||""))$("status").textContent="Now sign in to Google on the watch";
+ if(/Tap Install on the watch/.test(r.log)&&!/Pocket Casts installed/.test(r.log))$("status").textContent="Now tap Install on the watch";return setTimeout(poll,1000)}
  $("status").textContent=r.state==="done"?"Finished":"Setup stopped. The last lines say why.";$("back").hidden=r.state==="done";
  const todo=P.filter(p=>box(p[0]).checked&&p[3]);$("todo").hidden=r.state!=="done"||!todo.length;$("todo").querySelector("ul").replaceChildren(...todo.map(p=>{const l=document.createElement("li");l.textContent=p[1]+": "+p[3];return l}));
  if(r.state==="done")for(const k of["wifi_password","token","tplink_password"])$(k).value=""}
@@ -190,7 +221,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         r = self.route()
         if r == "":
-            self.reply(PAGE.replace("__KEY__", html.escape(KEY)).replace("__PLUGINS__", json.dumps(PLUGINS)), "text/html")
+            self.reply(PAGE.replace("__KEY__", html.escape(KEY)).replace("__PLUGINS__", json.dumps(PLUGINS)).replace("__ADDONS__", json.dumps(ADDONS)), "text/html")
         elif r == "networks":
             self.reply(json.dumps(networks()))
         elif r == "progress":
@@ -205,13 +236,16 @@ class Handler(BaseHTTPRequestHandler):
         try:
             given = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 65536)))
             values = {k: str(given.get(k, "")).replace("\r", "").replace("\n", "") for k in FIELDS}
+            addons_only = given.get("addons_only") is True
+            known = {a[0] for a in ADDONS}
+            values["addons"] = ",".join(a for a in values["addons"].split(",") if a in known)
         except (ValueError, AttributeError):
             self.send_error(400)
             return
         with lock:
             if run["state"] != "running":
                 run.update(state="running", log="")
-                threading.Thread(target=run_setup, args=(values,), daemon=True).start()
+                threading.Thread(target=run_setup, args=(values, addons_only), daemon=True).start()
         self.reply("{}")
 
 
