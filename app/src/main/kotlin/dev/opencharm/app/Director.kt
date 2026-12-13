@@ -97,6 +97,13 @@ class Director {
     @Synchronized fun setBattery(level: Double, plugged: Boolean) { battery = level; charging = plugged; recompute() }
     @Synchronized fun setMicMuted(m: Boolean) { micMuted = m; recompute() }
     @Synchronized fun setDnd(on: Boolean) { dnd = on; recompute() }
+    /** Headphones just connected and something was playing before: Kip holds up a play button until this time. */
+    private var resumeOffer: String? = null
+    private var resumeUntil = 0L
+    @Synchronized fun offerResume(label: String) { resumeOffer = label; resumeUntil = SystemClock.uptimeMillis() + RESUME_MS; touch(); recompute() }
+    @Synchronized fun takeResume(): Boolean { val was = resumeOffer != null; resumeOffer = null; recompute(); return was }
+    val resumeOffered: Boolean @Synchronized get() = resumeOffer != null
+
     @Synchronized fun setMusic(on: Boolean, title: String? = null) { musicPlaying = on; musicTitle = title; recompute() }
     val music: Boolean @Synchronized get() = musicPlaying
     /** A brief scene with a line of text (offline answers). */
@@ -126,6 +133,7 @@ class Director {
     private fun recompute() {
         val now = SystemClock.uptimeMillis()
         if (flash != null && now > flashUntil) flash = null
+        if (resumeOffer != null && (now > resumeUntil || musicPlaying)) resumeOffer = null
         if ((speaking || reply != null || thinking != null || tool != null) && approval == null &&
             now - turnAt > if (speaking) STUCK_SPEAKING_MS else STUCK_TURN_MS) {
             android.util.Log.w("Director", "turn went quiet; back to rest")
@@ -141,6 +149,7 @@ class Director {
             speaking -> Face(States.speak, reply?.let(::short))
             // Not the approve pose: its yes/no card would look like a tap here could answer.
             approveElsewhere -> Face(States.nudge, "Approve in the Muse app")
+            resumeOffer != null && tool == null && thinking == null && reply == null -> Face(States.resume, short("Tap to play ${resumeOffer!!}"))
             tool != null -> Face(stateFor(tool!!.first), short(tool!!.second))
             thinking != null -> Face(States.think, short(thinking!!))
             reply != null -> Face(States.speak, short(reply!!))
@@ -183,6 +192,7 @@ class Director {
         const val AMBIENT_AFTER_MS = 10_000L
         /** Muse's own turn end comes within 30 s of its last event; past this the turn was lost. */
         const val STUCK_TURN_MS = 45_000L
+        const val RESUME_MS = 20_000L
         const val STUCK_SPEAKING_MS = 120_000L
         /** The status line fits about 28 characters on the round face. */
         fun short(s: String, max: Int = 28): String {

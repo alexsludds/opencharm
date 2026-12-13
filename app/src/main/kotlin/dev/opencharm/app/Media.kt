@@ -50,8 +50,32 @@ class Media(private val context: Context, private val onPlaying: (Boolean, Strin
 
     val playing: Boolean get() = controllers.any { it.playbackState?.state == PlaybackState.STATE_PLAYING }
 
+    /** The app that played last, kept across restarts, for "resume" when headphones connect. */
+    var lastPlayer: String?
+        get() = context.getSharedPreferences("media", Context.MODE_PRIVATE).getString("last", null)
+        private set(v) { context.getSharedPreferences("media", Context.MODE_PRIVATE).edit().putString("last", v).apply() }
+
+    fun label(pkg: String): String = try {
+        context.packageManager.getApplicationLabel(context.packageManager.getApplicationInfo(pkg, 0)).toString()
+    } catch (_: Exception) { pkg }
+
+    /** Plays [lastPlayer] again: through its session if it has one, else a media Play key sent to it. */
+    fun resumeLast(): Boolean {
+        val pkg = lastPlayer ?: return false
+        controllerFor(pkg)?.let { it.transportControls.play(); return true }
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+        for (action in intArrayOf(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP)) {
+            val key = android.view.KeyEvent(action, android.view.KeyEvent.KEYCODE_MEDIA_PLAY)
+            context.sendBroadcast(android.content.Intent(android.content.Intent.ACTION_MEDIA_BUTTON).setPackage(pkg)
+                .putExtra(android.content.Intent.EXTRA_KEY_EVENT, key))
+            am.dispatchMediaKeyEvent(key) // Android sends it to the session that played last
+        }
+        return true
+    }
+
     private fun report() {
         val c = current()
+        if (playing) c?.packageName?.let { if (it != lastPlayer) lastPlayer = it }
         onPlaying(playing, c?.metadata?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE))
     }
 

@@ -118,6 +118,21 @@ object States {
         override fun status(t: Double) = "Speaking"
     }
 
+    /** Headphones connected: Kip holds up a play button; a tap picks up the last audio. */
+    val resume = object : KipState("resume", "#4ade80", "Tap to play") {
+        override fun pose(t: Double) = Pose().apply {
+            breathe(t, .008); lookY = .1; eyeScale = 1.1; smile = .45; blink = blinkOf(t, 2.6, 1.6)
+            val bob = sin(t * 3) * 1.2; armL = tg(-29.0, -14 + bob); armR = tg(29.0, -14 + bob); sign = bob
+        }
+        override fun held(d: Painter, t: Double, P: Pose) {
+            d.rrect(-30.0, -26 + P.sign, 60.0, 24.0, 4.0, c("#fff"))
+            val k = 1 + .08 * sin(t * 4.8)
+            val C = d.C; C.beginPath(); C.moveTo(-5.0 * k, -21 + P.sign); C.lineTo(-5.0 * k, -7 + P.sign); C.lineTo(8.0 * k, -14 + P.sign)
+            C.closePath(); C.fill(c("#16a34a"))
+        }
+        override fun status(t: Double) = "Tap to play"
+    }
+
     val approve = object : KipState("approve", "#ffd24a", "Needs your yes") {
         override fun pose(t: Double) = Pose().apply {
             breathe(t, .008)
@@ -705,7 +720,7 @@ object States {
         override fun pose(t: Double) = idle.pose(t)
     }
 
-    val all: List<KipState> = listOf(idle, wake, listen, think, speak, approve, done, confused, email, read, cal, search, call, nav,
+    val all: List<KipState> = listOf(idle, wake, listen, think, speak, approve, resume, done, confused, email, read, cal, search, call, nav,
         weather, music, timer, alarm, note, home, task, nudge, battlow, charge, offline, error, auth, mute, sleep, ambient)
     fun byId(id: String) = all.first { it.id == id }
 }

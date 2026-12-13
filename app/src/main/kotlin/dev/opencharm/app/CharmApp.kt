@@ -55,6 +55,7 @@ class CharmApp : Application() {
         media = Media(this) { playing, title -> Telemetry.on("music", playing); director.setMusic(playing && plugins.isOn("listening"), title) }
         media.start()
         Hub.start(this)
+        watchHeadphones()
         scope.launch {
             provider.events.collect {
                 if (it is AgentEvent.Connection) Telemetry.conn = it.state.name
@@ -99,6 +100,28 @@ class BootReceiver : BroadcastReceiver() {
         // Application.onCreate already started everything; bring Kip up.
         context.startActivity(Intent(context, LauncherActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
+
+    /** When headphones connect and nothing is playing, Kip offers to pick up the last audio. */
+    private fun watchHeadphones() {
+        val r = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) {
+                if (isInitialStickyBroadcast) return
+                val connected = when (i.action) {
+                    Intent.ACTION_HEADSET_PLUG -> i.getIntExtra("state", 0) == 1
+                    else -> i.getIntExtra(android.bluetooth.BluetoothProfile.EXTRA_STATE, -1) == android.bluetooth.BluetoothProfile.STATE_CONNECTED
+                }
+                if (!connected || media.playing || !plugins.isOn("listening")) return
+                val pkg = media.lastPlayer ?: return
+                if (packageManager.getLaunchIntentForPackage(pkg) == null) return
+                director.offerResume(media.label(pkg))
+            }
+        }
+        registerReceiver(r, android.content.IntentFilter().apply {
+            addAction(Intent.ACTION_HEADSET_PLUG)
+            addAction(android.bluetooth.BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
+        })
+    }
+
 }
 
 /** Lets `dpm set-device-owner` make the charm a kiosk. */

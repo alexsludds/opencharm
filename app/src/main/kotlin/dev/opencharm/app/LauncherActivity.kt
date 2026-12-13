@@ -331,13 +331,14 @@ class LauncherActivity : Activity(), PluginUi {
     private fun musicMode() = app.director.music && !app.director.busy
 
     /** Kip is waiting for a tap: a ringing timer, or a yes/no question. */
-    private fun answering() = app.director.alarmRinging || app.director.approvalPending
+    private fun answering() = app.director.alarmRinging || app.director.approvalPending || app.director.resumeOffered
 
     /** Stop a ringing timer or answer Kip's question. [x] is 0..1 across the screen; null is the crown, which means yes. */
     private fun answer(x: Float?) {
         val d = app.director
         d.touch()
         if (d.alarmRinging) { app.stopRinging(); return }
+        if (d.resumeOffered && !d.approvalPending) { d.takeResume(); Buzz.tick(this); app.media.resumeLast(); return }
         val yes = x == null || x < .5f
         d.approvalAnswered()
         app.scope.launch { app.provider.answerApproval(yes) }
