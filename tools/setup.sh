@@ -37,10 +37,11 @@ kip()  { local i out; for i in 1 2 3 4 5; do online
 sh_()  { online; adb shell "$@" | tr -d '\r'; }
 
 bold "Your details (press Enter to skip one that's already set)"
-WIFI_NAME=""; WIFI_PASS=""; TOKEN=""; TP_USER=""; TP_PASS=""
+WIFI_NAME=""; WIFI_PASS=""; TOKEN=""; TP_USER=""; TP_PASS=""; PLUGINS=""
 if [ -n "${SETUP_FD:-}" ]; then # from setup_gui.py, through a pipe
   IFS= read -r WIFI_NAME <&"$SETUP_FD"; IFS= read -r WIFI_PASS <&"$SETUP_FD"; IFS= read -r TOKEN <&"$SETUP_FD"
   IFS= read -r TP_USER <&"$SETUP_FD"; IFS= read -r TP_PASS <&"$SETUP_FD"
+  IFS= read -r PLUGINS <&"$SETUP_FD" || true # such as signal=1,lights=0
   eval "exec $SETUP_FD<&-"
   ok "Received from the setup window"
 else
@@ -173,6 +174,9 @@ bold "8/8  Muse"
 if [ -n "$TOKEN" ]; then
   GOT="$(kip token --arg "$(b64 "$TOKEN")")"; TOKEN=""
   if [ "$GOT" = ok ]; then ok "SDK token saved on the watch"; else die "The watch didn't save the token ($GOT). Run this again."; fi
+fi
+if [ -n "$PLUGINS" ]; then
+  case "$(kip plugins --arg "$PLUGINS")" in ok*) ok "Plugins set" ;; *) warn "Couldn't set the plugins. Choose them on the watch: swipe up on Kip > Plugins." ;; esac
 fi
 if [ -n "$TP_USER" ]; then
   if [ "$(kip tplink --arg "$(b64 "$TP_USER"):$(b64 "$TP_PASS")")" = ok ]; then ok "TP-Link login saved on the watch"; else warn "The TP-Link login wasn't saved"; fi
