@@ -4,6 +4,7 @@ import android.app.Activity
 import android.graphics.Color
 import android.os.Bundle
 import android.text.InputType
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.ViewGroup
@@ -24,14 +25,17 @@ class SettingsActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val size = minOf(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
+        fun u(pct: Double) = (size * pct / 100).toInt()
+        fun px(pct: Double) = (size * pct / 100).toFloat()
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(56, 70, 56, 90); setBackgroundColor(Color.BLACK)
+            setPadding(u(12.0), u(15.0), u(12.0), u(19.0)); setBackgroundColor(Color.BLACK)
         }
-        fun title(t: String) = col.addView(TextView(this).apply { text = t; textSize = 15f; setTextColor(Color.WHITE); gravity = Gravity.CENTER; setPadding(0, 24, 0, 8) })
-        fun note(t: String) = TextView(this).apply { text = t; textSize = 12f; setTextColor(Color.parseColor("#9aa0a8")); gravity = Gravity.CENTER }.also { col.addView(it) }
+        fun title(t: String) = col.addView(TextView(this).apply { text = t; setTextSize(TypedValue.COMPLEX_UNIT_PX, px(4.6)); setTextColor(Color.WHITE); gravity = Gravity.CENTER; setPadding(0, u(5.0), 0, u(1.7)) })
+        fun note(t: String) = TextView(this).apply { text = t; setTextSize(TypedValue.COMPLEX_UNIT_PX, px(3.3)); setTextColor(Color.parseColor("#9aa0a8")); gravity = Gravity.CENTER }.also { col.addView(it) }
         fun field(hint: String, secret: Boolean = false, value: String? = null) = EditText(this).apply {
-            this.hint = hint; setText(value ?: ""); textSize = 13f; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY)
+            this.hint = hint; setText(value ?: ""); setTextSize(TypedValue.COMPLEX_UNIT_PX, px(3.8)); setTextColor(Color.WHITE); setHintTextColor(Color.GRAY)
             inputType = if (secret) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD else InputType.TYPE_CLASS_TEXT
         }.also { col.addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)) }
         fun button(t: String, onClick: () -> Unit) = col.addView(Button(this).apply { text = t; setOnClickListener { onClick() } })

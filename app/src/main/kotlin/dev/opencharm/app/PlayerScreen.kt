@@ -11,6 +11,7 @@ import android.media.browse.MediaBrowser
 import android.media.session.MediaController
 import android.media.session.PlaybackState
 import android.util.Log
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
@@ -26,10 +27,12 @@ import android.widget.TextView
 class PlayerScreen(private val activity: LauncherActivity, private val pkg: String, private val label: String, private val onClose: () -> Unit) :
     FrameLayout(activity) {
     private val size = minOf(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
+    /** Sizes are a share of the screen, like the rest of Kip, so they match the watch whatever its density. */
+    private fun uf(pct: Double) = (size * pct / 100).toFloat()
     private fun u(pct: Double) = (size * pct / 100).toInt()
     private val list = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
-    private val title = text("", 16f, bold = true)
-    private val sub = text("", 13f, alpha = 170)
+    private val title = text("", 5.0, bold = true)
+    private val sub = text("", 3.8, alpha = 170)
     private val playBtn = button("▶") { toggle() }
     private var browser: MediaBrowser? = null
     private var controller: MediaController? = null
@@ -41,7 +44,7 @@ class PlayerScreen(private val activity: LauncherActivity, private val pkg: Stri
         val col = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
             setPadding(u(15.0), u(12.0), u(15.0), u(22.0))
-            addView(text(label, 12f, alpha = 150))
+            addView(text(label, 3.3, alpha = 150))
             addView(title); addView(sub)
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
@@ -87,15 +90,15 @@ class PlayerScreen(private val activity: LauncherActivity, private val pkg: Stri
         val b = browser ?: return
         val (id, name) = path.last()
         list.removeAllViews()
-        list.addView(text(if (path.size > 1) name else "Library", 13f, alpha = 150).apply { setPadding(0, u(3.0), 0, u(1.0)) })
+        list.addView(text(if (path.size > 1) name else "Library", 3.8, alpha = 150).apply { setPadding(0, u(3.0), 0, u(1.0)) })
         if (path.size > 1) list.addView(row("‹ Back") { path.removeAt(path.size - 1); browse() })
-        list.addView(text("Loading…", 13f, alpha = 120))
+        list.addView(text("Loading…", 3.8, alpha = 120))
         b.subscribe(id, object : MediaBrowser.SubscriptionCallback() {
             override fun onChildrenLoaded(parentId: String, children: MutableList<MediaBrowser.MediaItem>) {
                 b.unsubscribe(parentId)
                 if (path.lastOrNull()?.first != parentId) return
                 list.removeViewAt(list.childCount - 1)
-                if (children.isEmpty()) list.addView(text("Nothing here", 13f, alpha = 120))
+                if (children.isEmpty()) list.addView(text("Nothing here", 3.8, alpha = 120))
                 children.take(60).forEach { item ->
                     val t = item.description.title?.toString() ?: "Untitled"
                     list.addView(row(if (item.isBrowsable) "$t  ›" else t, item.description.subtitle?.toString()) {
@@ -109,7 +112,7 @@ class PlayerScreen(private val activity: LauncherActivity, private val pkg: Stri
             }
             override fun onError(parentId: String) {
                 if (list.childCount > 0) list.removeViewAt(list.childCount - 1)
-                list.addView(text("The app didn't share this list", 13f, alpha = 120))
+                list.addView(text("The app didn't share this list", 3.8, alpha = 120))
                 list.addView(row("Open the full app", null) { openApp() })
             }
         })
@@ -121,7 +124,7 @@ class PlayerScreen(private val activity: LauncherActivity, private val pkg: Stri
             controller = (activity.application as CharmApp).media.controllerFor(pkg)?.also { it.registerCallback(sessionCb) }
             showNow()
             list.removeAllViews()
-            list.addView(text(why, 13f, alpha = 150).apply { setPadding(0, u(3.0), 0, u(2.0)) })
+            list.addView(text(why, 3.8, alpha = 150).apply { setPadding(0, u(3.0), 0, u(2.0)) })
             list.addView(row("Open the full app", null) { openApp() })
         }
     }
@@ -147,14 +150,14 @@ class PlayerScreen(private val activity: LauncherActivity, private val pkg: Stri
         try { browser?.disconnect() } catch (_: Exception) {}
     }
 
-    private fun text(s: String, sp: Float, bold: Boolean = false, alpha: Int = 255) = TextView(context).apply {
-        text = s; textSize = sp; setTextColor(Color.argb(alpha, 255, 255, 255)); gravity = Gravity.CENTER
+    private fun text(s: String, pct: Double, bold: Boolean = false, alpha: Int = 255) = TextView(context).apply {
+        text = s; setTextSize(TypedValue.COMPLEX_UNIT_PX, uf(pct)); setTextColor(Color.argb(alpha, 255, 255, 255)); gravity = Gravity.CENTER
         if (bold) typeface = Typeface.DEFAULT_BOLD
         maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
     }
 
     private fun button(s: String, go: () -> Unit) = TextView(context).apply {
-        text = s; textSize = 20f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+        text = s; setTextSize(TypedValue.COMPLEX_UNIT_PX, uf(5.6)); setTextColor(Color.WHITE); gravity = Gravity.CENTER
         background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.argb(45, 255, 255, 255)) }
         layoutParams = LinearLayout.LayoutParams(u(15.0), u(15.0)).apply { setMargins(u(1.0), u(3.0), u(1.0), u(3.0)) }
         isClickable = true; setOnClickListener { Buzz.tick(context); go() }
@@ -165,8 +168,8 @@ class PlayerScreen(private val activity: LauncherActivity, private val pkg: Stri
         setPadding(u(4.0), u(2.6), u(4.0), u(2.6))
         background = GradientDrawable().apply { cornerRadius = u(4.0).toFloat(); setColor(Color.argb(28, 255, 255, 255)) }
         layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = u(1.4) }
-        addView(TextView(context).apply { text = t; textSize = 14f; setTextColor(Color.WHITE); maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END })
-        if (!s.isNullOrBlank()) addView(TextView(context).apply { text = s; textSize = 12f; setTextColor(Color.argb(150, 255, 255, 255)); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+        addView(TextView(context).apply { text = t; setTextSize(TypedValue.COMPLEX_UNIT_PX, uf(4.3)); setTextColor(Color.WHITE); maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END })
+        if (!s.isNullOrBlank()) addView(TextView(context).apply { text = s; setTextSize(TypedValue.COMPLEX_UNIT_PX, uf(3.3)); setTextColor(Color.argb(150, 255, 255, 255)); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
         isClickable = true; setOnClickListener { go() }
     }
 
