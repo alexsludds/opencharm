@@ -164,7 +164,7 @@ abstract class RoundScreen(protected val activity: LauncherActivity, private val
                     isClickable = true; foreground = ripple(); setOnClickListener { Buzz.tick(context); t.go() }
                 }, LinearLayout.LayoutParams(side, side).apply { setMargins(gap / 2, gap / 2, gap / 2, gap / 2) })
             }
-            into.addView(row)
+            into.addView(row, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { gravity = Gravity.CENTER_HORIZONTAL })
         }
     }
 
@@ -210,14 +210,14 @@ abstract class RoundScreen(protected val activity: LauncherActivity, private val
                 isClickable = true; foreground = ripple(); setOnClickListener { Buzz.tick(context); go() }
             }, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { setMargins(u(1.0), u(1.2), u(1.0), u(1.2)) })
         }
-        list.addView(row)
+        list.addView(row, LinearLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { gravity = Gravity.CENTER_HORIZONTAL })
     }
 
     /** A big cover at the top of a show, album or book page, with its title and a line under it. */
     protected fun hero(image: String?, title: String, sub: String?) {
         val side = u(38.0)
         list.addView(FrameLayout(context).apply { tag = FISH; addView(cover(image, title, side, 4.0), LayoutParams(side, side, Gravity.CENTER)) },
-            LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, side))
+            LinearLayout.LayoutParams(side, side).apply { gravity = Gravity.CENTER_HORIZONTAL })
         list.addView(text(title, 4.8, bold = true).apply { setPadding(u(2.0), u(2.4), u(2.0), 0) })
         if (!sub.isNullOrBlank()) list.addView(text(sub, 3.5, alpha = 160, lines = 1))
         list.addView(View(context), LinearLayout.LayoutParams(1, u(2.0)))
@@ -498,8 +498,11 @@ abstract class RoundScreen(protected val activity: LauncherActivity, private val
                         offsetDescendantRectToMyCoords(v, r)
                         val dy = (r.exactCenterY() - scrollY - half) / half // -1 top … 1 bottom
                         val chord = sqrt(max(0f, 1f - min(1f, dy * dy)))
-                        val s = (.55f + .45f * Math.pow(chord.toDouble(), .8).toFloat()).coerceIn(.55f, 1f)
-                        v.scaleX = s; v.scaleY = s; v.alpha = (s - .55f) / .45f * .8f + .2f
+                        // Shrink to fit the circle's width at that height, as a watch list does.
+                        val w = (v as? TextView)?.layout?.let { l -> (0 until l.lineCount).maxOf { l.getLineWidth(it) } + v.paddingLeft + v.paddingRight } ?: v.width.toFloat()
+                        val fit = chord * size / max(1f, w + uf(6.0))
+                        val sc = min(1f, max(.5f, fit))
+                        v.scaleX = sc; v.scaleY = sc; v.alpha = ((sc - .5f) / .5f * .75f + .25f).coerceIn(.25f, 1f)
                     } else if (v is ViewGroup) walk(v)
                 }
             }

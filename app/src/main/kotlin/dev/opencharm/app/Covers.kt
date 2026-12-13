@@ -67,17 +67,25 @@ class Covers(context: Context, private val fetch: (String) -> ByteArray?) {
         /** The cover's own colour, brightened enough to use for the progress ring and play button. */
         fun accent(b: Bitmap?, fallback: Int): Int {
             b ?: return fallback
-            val px = Bitmap.createScaledBitmap(b, 8, 8, true)
-            var best = fallback; var bestScore = -1f
+            val n = 24
+            val px = Bitmap.createScaledBitmap(b, n, n, true)
+            // Weigh each hue by how colourful and bright its pixels are, then take the strongest hue's average.
+            val weight = FloatArray(12); val sums = Array(12) { FloatArray(3) }
             val hsv = FloatArray(3)
-            for (y in 0 until 8) for (x in 0 until 8) {
-                Color.colorToHSV(px.getPixel(x, y), hsv)
-                val score = hsv[1] * (0.3f + hsv[2]) // colourful and not too dark
-                if (score > bestScore) { bestScore = score; best = px.getPixel(x, y) }
+            for (yy in 0 until n) for (xx in 0 until n) {
+                val c = px.getPixel(xx, yy)
+                Color.colorToHSV(c, hsv)
+                if (hsv[1] < .25f || hsv[2] < .3f) continue
+                val w = hsv[1] * hsv[2]
+                val bin = (hsv[0] / 30).toInt().coerceIn(0, 11)
+                weight[bin] += w
+                sums[bin][0] += Color.red(c) * w; sums[bin][1] += Color.green(c) * w; sums[bin][2] += Color.blue(c) * w
             }
-            Color.colorToHSV(best, hsv)
-            if (hsv[1] < .15f) return fallback // a grey cover: keep Kip's own colour
-            hsv[1] = hsv[1].coerceIn(.45f, .85f); hsv[2] = hsv[2].coerceAtLeast(.85f)
+            val best = weight.indices.maxByOrNull { weight[it] } ?: return fallback
+            if (weight[best] < n * n * .015f) return fallback // a grey cover: keep Kip's own colour
+            val w = weight[best]
+            Color.colorToHSV(Color.rgb((sums[best][0] / w).toInt(), (sums[best][1] / w).toInt(), (sums[best][2] / w).toInt()), hsv)
+            hsv[1] = hsv[1].coerceIn(.45f, .85f); hsv[2] = hsv[2].coerceAtLeast(.88f)
             return Color.HSVToColor(hsv)
         }
     }
