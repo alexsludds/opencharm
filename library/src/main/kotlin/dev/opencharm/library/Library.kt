@@ -26,6 +26,8 @@ data class Track(
     val url: String,
     /** Where to start, for a book or an episode partly heard. */
     val startMs: Long = 0,
+    /** Where this file starts within the whole book, for books split into several files. */
+    val offsetMs: Long = 0,
 )
 
 /** The HTTP the clients need. The app uses OkHttp; tests use a fake. */

@@ -40,6 +40,12 @@ class KipPlayer(private val context: Context) {
     /** The last thing that went wrong, shown on the player until the next track starts. */
     var error: String? = null; private set
 
+    /** Turns a track's url into one to stream now (a book's token can change while it plays). */
+    var resolve: (Track) -> String = { it.url }
+
+    /** Where you are in the whole book or album side: the file's place in it plus the position in the file. */
+    val bookPositionMs: Long get() = (current?.offsetMs ?: 0) + positionMs
+
     /** Told when a track starts, pauses or ends (with its position), so the server can be kept up to date. */
     var onProgress: (Track, Long, Boolean) -> Unit = { _, _, _ -> }
 
@@ -150,7 +156,7 @@ class KipPlayer(private val context: Context) {
             if (index + 1 < queue.size && wantPlay) main.postDelayed({ if (mp === it) load(index + 1, true) }, 800) else publish()
             true
         }
-        try { p.setDataSource(t.url); p.prepareAsync() } catch (e: Exception) { error = "Couldn't play ${t.title}"; Log.w("KipPlayer", "source: ${e.javaClass.simpleName}") }
+        try { p.setDataSource(resolve(t)); p.prepareAsync() } catch (e: Exception) { error = "Couldn't play ${t.title}"; Log.w("KipPlayer", "source: ${e.javaClass.simpleName}") }
         publish()
     }
 

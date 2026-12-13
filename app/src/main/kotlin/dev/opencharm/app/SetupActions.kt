@@ -61,6 +61,11 @@ object SetupActions {
                 val (url, user, pass) = arg.split(":").map(::decode)
                 app.sources.signInJellyfin(url, user, pass)
             }
+            // The same for Audiobookshelf: Kip keeps the tokens the server gives back, not the password.
+            "audiobookshelf" -> if (arg.isNullOrEmpty()) { app.sources.signOutBooks(); "ok" } else {
+                val (url, user, pass) = arg.split(":").map(::decode)
+                app.sources.signInBooks(url, user, pass)
+            }
             else -> "unknown method"
         }
     }

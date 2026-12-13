@@ -164,6 +164,9 @@ def save_settings(v):
     if v.get("jf_url") and v.get("jf_password"):  # Kip plays music itself; it keeps only the token Jellyfin gives back
         r = kip("jellyfin", b64(v["jf_url"].strip()) + ":" + b64(v.get("jf_user", "")) + ":" + b64(v["jf_password"]))
         out.append("Music (Jellyfin): " + ("Kip signed in" if r == "ok" else r.replace("failed ", "")))
+    if v.get("abs_url") and v.get("abs_password"):  # the same for audiobooks: Kip keeps the server's tokens, not the password
+        r = kip("audiobookshelf", b64(v["abs_url"].strip()) + ":" + b64(v.get("abs_user", "")) + ":" + b64(v["abs_password"]))
+        out.append("Audiobooks (Audiobookshelf): " + ("Kip signed in" if r == "ok" else r.replace("failed ", "")))
     if v.get("plugins"):
         out.append("Plugins: " + kip("plugins", v["plugins"]).split(" ")[0])
     for a in [x for x in v.get("addons", "").split(",") if x in ("jellify", "audiobookshelf", "pocketcasts")]:
@@ -353,7 +356,7 @@ $("save").onclick=async()=>{const b={wifi:$("wifi").value==="\\u0000"?$("name").
  for(const k of["wifi_password","token","tplink_user","tplink_password"])b[k]=$(k).value;
  b.plugins=P.map(([id])=>id+"="+(box(id).checked?1:0)).join(",");if(!box("lights").checked)b.tplink_user=b.tplink_password="";
  b.addons=chosen().filter(a=>a!=="google").join(",");
- for(const k of["jf_url","jf_user"])b[k]=$(k).value.trim();b.jf_password=$("jf_password").value;
+ for(const k of["jf_url","jf_user","abs_url","abs_user"])b[k]=$(k).value.trim();b.jf_password=$("jf_password").value;b.abs_password=$("abs_password").value;
  $("save").disabled=true;let r;try{r=await api("save",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)})}catch(e){r={log:"The hub lost its connection."}}
  $("save").disabled=false;for(const k of["wifi_password","token","tplink_password"])$(k).value="";
  // App sign-ins run on the watch through setup, so Save starts that too when any are filled in and the cable is on.
