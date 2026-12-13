@@ -19,7 +19,8 @@ RAW = "https://raw.githubusercontent.com/alexsludds/opencharm/main/tools/setup.s
 CONFIG = os.path.expanduser("~/.opencharm/hub.json")
 PORT = 8788
 KEY = secrets.token_urlsafe(24)
-FIELDS = ("wifi", "wifi_password", "token", "tplink_user", "tplink_password", "plugins", "addons", "jf_url", "jf_user", "jf_password")
+FIELDS = ("wifi", "wifi_password", "token", "tplink_user", "tplink_password", "plugins", "addons", "jf_url", "jf_user", "jf_password",
+          "abs_url", "abs_user", "abs_password", "pc_email", "pc_password")
 # id, name, what it does, what is left to do by hand after setup. Ids match PluginHost in Plugins.kt.
 PLUGINS = (
     ("signal", "Signal", "Message alerts, read aloud, dictated replies", "Install Signal on the watch and link it: on your phone, Signal > Settings > Linked devices."),
@@ -279,7 +280,12 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.55 ui-monospace,Menl
 <fieldset><legend>Add-ons</legend><div id="addons"></div>
 <div id="jf" hidden><label for="jf_url">Jellyfin server address <span class="tag">Needs the cable</span></label><input id="jf_url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="http://nas:8096">
 <label for="jf_user">Jellyfin username</label><input id="jf_user" autocomplete="off" autocapitalize="off" spellcheck="false">
-<label for="jf_password">Jellyfin password</label><input id="jf_password" type="password" autocomplete="off"><small>Setup signs Jellify in for you, so you never use its sign-in screen on the watch. Use the address the watch can reach: your NAS's Tailscale name works at home and away.</small></div><small>You can add these any time later: open this window again and press Install add-ons.</small></fieldset>
+<label for="jf_password">Jellyfin password</label><input id="jf_password" type="password" autocomplete="off"><small>Setup signs Jellify in for you, so you never use its sign-in screen on the watch. Use the address the watch can reach: your NAS's Tailscale name works at home and away.</small></div>
+<div id="abs" hidden><label for="abs_url">Audiobookshelf server address <span class="tag">Needs the cable</span></label><input id="abs_url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="http://nas:13378">
+<label for="abs_user">Audiobookshelf username</label><input id="abs_user" autocomplete="off" autocapitalize="off" spellcheck="false">
+<label for="abs_password">Audiobookshelf password</label><input id="abs_password" type="password" autocomplete="off"><small>The hub signs Audiobookshelf in on the watch for you.</small></div>
+<div id="pc" hidden><label for="pc_email">Pocket Casts email (optional) <span class="tag">Needs the cable</span></label><input id="pc_email" type="email" autocomplete="off" autocapitalize="off" spellcheck="false">
+<label for="pc_password">Pocket Casts password</label><input id="pc_password" type="password" autocomplete="off"><small>Pocket Casts plays without an account; signing in brings your subscriptions. Email accounts only, not "Sign in with Google".</small></div><small>You can add these any time later: open this window again and press Install add-ons.</small></fieldset>
 <button type="button" class="go" id="save">Save changes</button><small id="savehint">Sends only what you filled in. Works over the cable or Wi-Fi.</small>
 <button type="button" class="go alt" id="addonly" hidden>Install add-ons only</button>
 <button class="go alt" id="go">Full setup <span class="tag">Needs the cable</span></button><small>For a new or reset watch: installs Kip, makes it the device owner, and pairs Muse.</small></form>
@@ -289,9 +295,11 @@ const P=__PLUGINS__,$=i=>document.getElementById(i),K="__KEY__",api=(p,o)=>fetch
 const A=__ADDONS__,abox=id=>$("a_"+id);const box=id=>$("p_"+id);let touched=false;
 for(const[id,name,what]of A){const l=document.createElement("label"),c=document.createElement("input"),s=document.createElement("span"),b=document.createElement("b"),t=document.createElement("small");
  l.className="pl";l.id="al_"+id;c.type="checkbox";c.id="a_"+id;b.textContent=name;t.textContent=what;s.append(b,t);l.append(c,s);$("addons").append(l)}
-const chosen=()=>{const c=A.map(a=>a[0]).filter(id=>abox(id).checked&&!abox(id).disabled);if($("jf_url").value.trim()&&!c.includes("jellify"))c.push("jellify");return c};
-function jf(){$("jf").hidden=!abox("jellify").checked}
-$("al_jellify").after($("jf"));abox("jellify").addEventListener("change",jf);
+const chosen=()=>{const c=A.map(a=>a[0]).filter(id=>abox(id).checked&&!abox(id).disabled);for(const[id,,key]of LOGINS)if($(key).value.trim()&&!c.includes(id))c.push(id);return c};
+const LOGINS=[["jellify","jf","jf_url",["jf_url","jf_user","jf_password"]],["audiobookshelf","abs","abs_url",["abs_url","abs_user","abs_password"]],["pocketcasts","pc","pc_email",["pc_email","pc_password"]]];
+function jf(){for(const[id,div]of LOGINS)$(div).hidden=!abox(id).checked}
+for(const[id,div]of LOGINS){$("al_"+id).after($(div));abox(id).addEventListener("change",jf)}
+const loginVals=()=>{const o={};for(const[,,,ks]of LOGINS)for(const k of ks)o[k]=k.endsWith("url")||k.endsWith("email")?$(k).value.trim():$(k).value;return o};
 for(const[id,name,what]of P){const l=document.createElement("label"),c=document.createElement("input"),s=document.createElement("span"),b=document.createElement("b"),t=document.createElement("small");
  l.className="pl";c.type="checkbox";c.id="p_"+id;c.checked=true;c.onchange=()=>{touched=true;lights()};b.textContent=name;t.textContent=what;s.append(b,t);l.append(c,s);$("plugins").append(l);if(id==="lights")$("plugins").append($("tplink"))}
 function lights(){$("tplink").hidden=!box("lights").checked}lights();
@@ -311,12 +319,12 @@ for(const i of document.querySelectorAll("input[type=password]")){const w=docume
 $("wifi").onchange=pick;$("again").onclick=look;
 $("addonly").onclick=async()=>{if(!chosen().length){alert("Choose an add-on first.");return}
  if(linkNow==="wifi"){$("save").click();return}
- const b={addons:chosen().join(","),addons_only:true,jf_url:$("jf_url").value.trim(),jf_user:$("jf_user").value,jf_password:$("jf_password").value};
+ const b={addons:chosen().join(","),addons_only:true,...loginVals()};
  try{await api("start",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)})}catch(e){alert("The setup window lost its connection. Open it again.");return}
  $("f").hidden=true;$("out").hidden=false;$("back").hidden=true;$("status").textContent="Installing add-ons…";poll()};
 $("f").onsubmit=async e=>{e.preventDefault();const b={wifi:$("wifi").value==="\\u0000"?$("name").value:$("wifi").value};
  for(const k of["wifi_password","token","tplink_user","tplink_password"])b[k]=$(k).value;
- b.plugins=P.map(([id])=>id+"="+(box(id).checked?1:0)).join(",");b.addons=chosen().join(",");b.jf_url=$("jf_url").value.trim();b.jf_user=$("jf_user").value;b.jf_password=$("jf_password").value;if(!box("lights").checked)b.tplink_user=b.tplink_password="";
+ b.plugins=P.map(([id])=>id+"="+(box(id).checked?1:0)).join(",");b.addons=chosen().join(",");Object.assign(b,loginVals());if(!box("lights").checked)b.tplink_user=b.tplink_password="";
  if(!b.wifi&&!confirm("No Wi-Fi network chosen. Continue without one?"))return;
  $("go").disabled=true;try{await api("start",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)})}catch(e){$("go").disabled=false;alert("The setup window lost its connection. Open it again.");return}
  $("go").disabled=false;$("f").hidden=true;$("out").hidden=false;$("back").hidden=true;$("status").textContent="Setting up…";poll()};
@@ -326,14 +334,14 @@ async function poll(){let r;try{r=await api("progress")}catch(e){$("status").tex
  if(/Tap Install on the watch/.test(r.log)&&!/Pocket Casts installed/.test(r.log))$("status").textContent="Now tap Install on the watch";return setTimeout(poll,1000)}
  $("status").textContent=r.state==="done"?"Finished":"Setup stopped. The last lines say why.";$("back").hidden=r.state==="done";
  const todo=P.filter(p=>box(p[0]).checked&&p[3]);$("todo").hidden=r.state!=="done"||!todo.length;$("todo").querySelector("ul").replaceChildren(...todo.map(p=>{const l=document.createElement("li");l.textContent=p[1]+": "+p[3];return l}));
- if(r.state==="done")for(const k of["wifi_password","token","tplink_password","jf_password"])$(k).value=""}
+ if(r.state==="done")for(const k of["wifi_password","token","tplink_password","jf_password","abs_password","pc_password"])$(k).value=""}
 $("back").onclick=()=>{$("out").hidden=true;$("f").hidden=false};
 let linkNow=null;
 async function hub(){let r;try{r=await api("hub")}catch(e){$("lname").textContent="The hub was closed. Open it again.";return}
  const st=r.status||{};linkNow=r.link;$("ldot").className="dot "+(r.link||"");
  $("lname").textContent=r.link==="usb"?"Connected by cable":r.link==="wifi"?"Connected over Wi-Fi ("+r.host+")":r.remembered?"Watch not found. Is it on and on Wi-Fi?":"Watch not found. Put it on the cradle for the first setup.";
  $("facts").textContent=r.link?["Battery "+(st.battery||"?")+"%"+(st.charging==="true"?", charging":""),"build "+(st.build||"?"),"Muse "+(st.muse||"?").toLowerCase(),st.wifi==="true"?"on Wi-Fi":"no Wi-Fi"].join(" · "):"";
- const usb=r.link==="usb";$("go").disabled=!usb;for(const k of["jf_url","jf_user","jf_password"])$(k).disabled=!usb;$("save").disabled=!r.link;
+ const usb=r.link==="usb";$("go").disabled=!usb;for(const[,,,ks]of LOGINS)for(const k of ks)$(k).disabled=!usb;$("save").disabled=!r.link;
  $("addonly").hidden=!r.link;
  for(const[id]of A){if(id==="google")continue;const have=!!(r.addons||{})[id];if(have){abox(id).disabled=true;abox(id).checked=true;$("al_"+id).classList.add("done");$("al_"+id).querySelector("small").textContent="Already on the watch"}}
  if(!usb){abox("google").disabled=true;$("al_google").querySelector("small").textContent="Needs the cable"}

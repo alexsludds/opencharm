@@ -141,6 +141,10 @@ audiobooks and **Jellify** for music from Jellyfin. All three come from their of
 releases, so none needs a Google account. A **Google account** is there for other Play Store
 apps, but Google's sign-in page may not load on the LOKMAT's old built-in web engine.
 
+Under each add-on, Kip Hub takes its sign-in: your Jellyfin server, your Audiobookshelf server
+and, optionally, a Pocket Casts email account. With the watch on the cable, the hub signs each
+app in on the watch, so you never type on its keyboard.
+
 To add more later, open Kip Hub, tick the add-ons and press **Install add-ons only**. Over
 Wi-Fi, Kip downloads the apps itself; the Google account and Jellify sign-in need the cable. Apps already on the watch show as installed.
 
