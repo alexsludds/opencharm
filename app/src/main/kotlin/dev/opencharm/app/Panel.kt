@@ -217,6 +217,7 @@ class Panel(private val activity: LauncherActivity) : FrameLayout(activity) {
 
     private fun brain() = page("Brain") {
         addView(row(app.provider.name, connText(), dot = if (app.director.conn == Conn.ONLINE) GREEN else if (app.director.conn == Conn.CONNECTING) AMBER else RED))
+        if (app.director.conn == Conn.OFFLINE) addView(row("Reconnect", app.director.connDetail.ifBlank { "Try Muse again now" }) { app.muse.retryNow(); toast("Trying Muse again"); close() })
         addView(row("Claude", "Coming later").apply { alpha = .45f })
         addView(row("OpenAI", "Coming later").apply { alpha = .45f })
         addView(row("Offline only", "Never use the agent; timers, lights, music and messages work on the watch",

@@ -90,5 +90,7 @@ class SettingsActivity : Activity() {
         return if (keyCode == KeyEvent.KEYCODE_BACK) super.onKeyDown(keyCode, event) else true
     }
 
+    override fun onResume() { super.onResume(); app.updater.onStart = { finish() } } // show Kip updating
+
     override fun onDestroy() { ble?.stop(); super.onDestroy() }
 }

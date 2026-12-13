@@ -82,7 +82,14 @@ class LauncherActivity : Activity(), PluginUi {
     private fun enterKiosk() {
         val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
         if (!dpm.isDeviceOwnerApp(packageName)) return
-        dpm.setLockTaskPackages(ComponentName(this, AdminReceiver::class.java), arrayOf(packageName))
+        val admin = ComponentName(this, AdminReceiver::class.java)
+        dpm.setLockTaskPackages(admin, arrayOf(packageName))
+        // Kip is the home screen for good, so leaving an app or finishing an update lands here.
+        try {
+            dpm.addPersistentPreferredActivity(admin, IntentFilter(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_HOME); addCategory(Intent.CATEGORY_DEFAULT)
+            }, ComponentName(this, LauncherActivity::class.java))
+        } catch (_: Exception) {}
         try { startLockTask() } catch (_: Exception) {}
     }
 
@@ -93,6 +100,8 @@ class LauncherActivity : Activity(), PluginUi {
         if (relock) { relock = false; enterKiosk() }
         alwaysOnTailscale()
         app.plugins.ui = this
+        app.kipShowing = true
+        app.updater.onStart = { panel.close() }
         kip.running = true
         faceJob = app.scope.launch {
             app.director.face.collect { f -> kip.show(f.state); kip.status = f.status }
@@ -107,6 +116,7 @@ class LauncherActivity : Activity(), PluginUi {
         super.onPause()
         faceJob?.cancel()
         app.plugins.ui = null
+        app.kipShowing = false
         closeOverlay() // never leave codes or a keypad up behind another app
         kip.running = false
         unregisterReceiver(battery); unregisterReceiver(screen); unregisterReceiver(net)
