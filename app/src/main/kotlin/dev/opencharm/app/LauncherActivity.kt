@@ -308,6 +308,20 @@ class LauncherActivity : Activity(), PluginUi {
     }
 
     /** Open something outside the launcher (system settings, another app); kiosk comes back when Kip does. */
+    /**
+     * Turns the watch off. An app can't power off Android itself, so this opens the watch's own power-off
+     * screen in SystemUI, which takes one more slide. Returns false if that screen isn't there.
+     */
+    fun shutDown(): Boolean {
+        for (cls in SHUTDOWN_SCREENS) {
+            val i = Intent().setClassName("com.android.systemui", cls)
+            if (packageManager.resolveActivity(i, 0)?.activityInfo?.exported != true) continue
+            if (isDeviceOwner) { try { stopLockTask() } catch (_: Exception) {}; relock = true }
+            try { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return true } catch (e: Exception) { Log.w("Power", "$cls: ${e.javaClass.simpleName}") }
+        }
+        return false
+    }
+
     fun openOutside(intent: Intent?) {
         if (intent == null) return
         if (isDeviceOwner) { try { stopLockTask() } catch (_: Exception) {}; relock = true }
@@ -465,6 +479,7 @@ class LauncherActivity : Activity(), PluginUi {
         /** Found in the LOKMAT firmware's PhoneWindowManager (the "hall.switch.camera" cases). */
         val CAMERA_SWITCH_KEYS = setOf(KeyEvent.KEYCODE_F1, KeyEvent.KEYCODE_F8)
         const val CHARGING_ANIMATION = "com.hsc.action.CHARING" // the firmware's spelling
+        val SHUTDOWN_SCREENS = listOf("com.android.systemui.SosAndShutdownActivity2", "com.android.systemui.SosAndShutdownActivity")
         const val VOLUME_PANEL_FROM_MS = 960L
         const val VOLUME_PANEL_TO_MS = 1_800L
         const val VOLUME_PANEL_EVERY_MS = 20L

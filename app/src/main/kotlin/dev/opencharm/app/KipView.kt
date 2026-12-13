@@ -64,13 +64,16 @@ class KipView(context: Context) : View(context) {
         // The 2D renderer leaves the canvas scaled to its 200-unit space; undo that before the 3D frame.
         canvas.save()
         renderer.frame(AndroidSurface(canvas), size, now(), status, subtitle, clockFmt.format(Date()), character = !use3d,
-            battery = battery, charging = charging)
+            battery = battery, charging = charging, captions = !use3d)
         canvas.restore()
         if (use3d) {
             // Same box the 2D Kip occupies: between the clock and the status line.
             val h = (size * 0.80).toFloat(); val cx = (size / 2).toFloat(); val cy = (size * 0.48).toFloat()
             dst.set(cx - h / 2, cy - h / 2, cx + h / 2, cy + h / 2)
             kip3d.draw(canvas, dst, now(), if (id == "ambient") 0.42f else 1f, States.glowOverride)
+            canvas.save()
+            renderer.captions(AndroidSurface(canvas), size, status, subtitle)
+            canvas.restore()
         }
         canvas.restore()
     }

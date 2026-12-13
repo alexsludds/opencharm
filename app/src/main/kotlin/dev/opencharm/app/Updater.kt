@@ -105,7 +105,7 @@ class Updater(private val app: CharmApp) {
             while (withContext(Dispatchers.Main) { app.director.busy || app.director.alarmRinging || app.director.approvalPending }) {
                 kotlinx.coroutines.delay(10_000)
             }
-            withContext(Dispatchers.Main) { app.director.setUpdating(1.0, "Installing build $build. Back in a moment") }
+            withContext(Dispatchers.Main) { app.director.setUpdating(1.0, "Installing build $build…") }
             if (haveRollback) SafeBoot.startProbation(app, code)
             installing = true
             install(app, apk)
