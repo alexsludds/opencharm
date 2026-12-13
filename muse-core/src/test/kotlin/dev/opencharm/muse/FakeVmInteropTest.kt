@@ -56,6 +56,12 @@ class FakeVmInteropTest {
             val got = withTimeout(10_000) { events.await() }
             assertEquals(listOf("agent.status", "delta.message_start", "delta.text_append", "delta.text_append"),
                 got.map { it["event"]!!.jsonPrimitive.content })
+            // A side chat: 404 until its first message, only UUID ids, and a voice note sent in parts.
+            val chat = java.util.UUID.randomUUID().toString()
+            val refused = runCatching { link.subscribeChat(chat).toList() }.exceptionOrNull()
+            assertEquals(404, (refused as? LinkSession.ChatRefused)?.status)
+            assertEquals(400, link.sendVoice(ByteArray(100_000), "charm-A1B2C3").status)
+            assertEquals(200, link.sendVoice(ByteArray(100_000) { it.toByte() }, chat, "voice").status)
             kotlinx.coroutines.delay(300)
             assertEquals("Testy", link.museName)
             assertEquals("charm.show", invoked?.first)
@@ -73,6 +79,8 @@ class FakeVmInteropTest {
             assertEquals("true", res["ok"].toString())
             assertEquals("check my email", report["chat_message"]!!.jsonObject["message"]!!.jsonPrimitive.content)
             assertEquals("true", report["subscribe_reset"].toString())
+            assertEquals("100000", report["voice_bytes"].toString())
+            assertEquals(chat, report["voice_note"]!!.jsonObject["session_id"]!!.jsonPrimitive.content)
         } finally {
             proc.destroy()
             println(File(dir, "log").takeIf { it.exists() }?.readText().orEmpty())

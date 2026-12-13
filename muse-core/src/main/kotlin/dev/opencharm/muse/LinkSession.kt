@@ -311,7 +311,10 @@ class LinkSession(
         }
     }
 
-    /** Posts a user message to Muse as coming from this device (POST /chat/stream). */
+    /**
+     * Posts a user message to Muse as coming from this device (POST /chat/stream).
+     * [sessionId] picks a side chat and must be a UUID; a new one starts a chat.
+     */
     suspend fun sendChat(message: String, sessionId: String? = null, outputModality: String = "text", deviceHint: String? = null): HttpReply {
         val body = buildJsonObject {
             put("message", message); put("output_modality", outputModality); put("device_id", device.nodeId)
@@ -338,13 +341,19 @@ class LinkSession(
         return request("POST", "/chat/stream", body.toString().toByteArray(), listOf(Header("Content-Type", "application/json")))
     }
 
-    /** Muse's chat events (NDJSON from /chat/subscribe), only {"type":"event"} objects. */
+    /** Muse refused /chat/subscribe. 404: the side chat doesn't exist until its first message. */
+    class ChatRefused(val status: Int) : java.io.IOException("/chat/subscribe: HTTP $status")
+
+    /**
+     * Muse's chat events (NDJSON from /chat/subscribe), only {"type":"event"} objects.
+     * [sessionId] must be a UUID.
+     */
     fun subscribeChat(sessionId: String? = null): Flow<JsonObject> = flow {
         val body = (if (sessionId != null) buildJsonObject { put("session_id", sessionId) } else JsonObject(emptyMap())).toString().toByteArray()
         val s = open("POST", "/chat/subscribe", body, httpHeaders(listOf(Header("Content-Type", "application/json"), Header("Accept", "application/x-ndjson"))))
         try {
             val head = withTimeout(REQUEST_TIMEOUT_MS) { s.status.await() }
-            if (head.status !in 200..299) throw java.io.IOException("/chat/subscribe: HTTP ${head.status}")
+            if (head.status !in 200..299) throw ChatRefused(head.status)
             val buf = java.io.ByteArrayOutputStream()
             for (chunk in s.chunks) {
                 for (b in chunk) {

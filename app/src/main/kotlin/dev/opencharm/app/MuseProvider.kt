@@ -4,23 +4,28 @@ import android.content.Context
 import android.util.Log
 import dev.opencharm.muse.Credentials
 import dev.opencharm.muse.DeviceDescription
+import dev.opencharm.muse.HttpReply
 import dev.opencharm.muse.Identity
 import dev.opencharm.muse.LinkSession
 import dev.opencharm.muse.MuseApi
 import dev.opencharm.muse.Outcome
 import dev.opencharm.muse.ProvisionFailed
 import dev.opencharm.muse.ServerHosts
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -127,17 +132,43 @@ class MuseProvider(
         }
         emit(AgentEvent.Connection(Conn.ONLINE, session.museName ?: ""))
         val sub = scope.launch {
-            try { session.subscribeChat(chatId()).collect { onChatEvent(it) } } catch (e: Exception) { Log.w(TAG, "chat stream ended") }
+            // The side chat doesn't exist until its first message, so a 404 waits for one to be sent.
+            while (isActive) {
+                var wait = 3_000L
+                try { session.subscribeChat(chatId()).collect { onChatEvent(it) } }
+                catch (e: Exception) {
+                    if (e is CancellationException && e !is TimeoutCancellationException) throw e
+                    Log.w(TAG, "chat stream ended: ${(e as? LinkSession.ChatRefused)?.status ?: e.javaClass.simpleName}")
+                    if ((e as? LinkSession.ChatRefused)?.status == 404) wait = 60_000L
+                }
+                withTimeoutOrNull(wait) { chatStarted.receive() }
+            }
         }
         val outcome = runner.await()
         sub.cancel(); link = null
         return outcome
     }
 
-    private fun chatId() = "charm-" + identity.suffix
+    /** Kip's own side chat. Muse's chat ids are UUIDs; anything else is likely refused with a 400. */
+    private fun chatId(): String = synchronized(chatStarted) {
+        store.get(K_CHAT) ?: java.util.UUID.randomUUID().toString().also { store.put(K_CHAT, it) }
+    }
+    private val chatStarted = Channel<Unit>(Channel.CONFLATED)
+
+    /** Posts a message. Once Muse takes it the chat exists, so listen to it; otherwise say what went wrong. */
+    private suspend fun send(post: suspend () -> HttpReply) {
+        val r = try { post() } catch (e: Exception) {
+            if (e is CancellationException && e !is TimeoutCancellationException) throw e
+            Log.w(TAG, "chat/stream failed: ${e.javaClass.simpleName}")
+            emit(AgentEvent.Failed("Couldn't reach Muse")); return
+        }
+        if (r.ok) { chatStarted.trySend(Unit); return }
+        Log.w(TAG, "chat/stream: HTTP ${r.status} ${r.body.decodeToString().take(300)}")
+        emit(AgentEvent.Failed("Muse said ${r.status}"))
+    }
 
     private fun forgetPairing() {
-        store.clear(K_ACCESS, K_REFRESH, K_API_V2, K_NOISE, K_VM, K_NODE)
+        store.clear(K_ACCESS, K_REFRESH, K_API_V2, K_NOISE, K_VM, K_NODE, K_CHAT)
         emit(AgentEvent.Connection(Conn.UNPAIRED))
     }
 
@@ -213,16 +244,14 @@ class MuseProvider(
         val l = link ?: run { emit(AgentEvent.Failed("Not connected")); return }
         lastVoiceTurn = false
         emit(AgentEvent.Thinking("Thinking"))
-        val r = l.sendChat(text, chatId(), outputModality = "text")
-        if (!r.ok) emit(AgentEvent.Failed("Muse said ${r.status}"))
+        send { l.sendChat(text, chatId(), outputModality = "text") }
     }
 
     override suspend fun sendVoice(wav: ByteArray) {
         val l = link ?: run { emit(AgentEvent.Failed("Not connected")); return }
         lastVoiceTurn = true
         emit(AgentEvent.Thinking("Thinking"))
-        val r = l.sendVoice(wav, chatId(), outputModality = if (speakReplies()) "voice" else "text")
-        if (!r.ok) emit(AgentEvent.Failed("Muse said ${r.status}"))
+        send { l.sendVoice(wav, chatId(), outputModality = if (speakReplies()) "voice" else "text") }
     }
 
     override suspend fun answerApproval(yes: Boolean) = sendText(if (yes) "Yes, go ahead." else "No, don't.")
@@ -231,7 +260,7 @@ class MuseProvider(
         private const val TAG = "MuseProvider"
         const val K_MAC = "mac"; const val K_NODE = "node_id"; const val K_SDK = "sdk_token"
         const val K_ACCESS = "access_token"; const val K_REFRESH = "refresh_token"
-        const val K_API_V2 = "api_url_v2"; const val K_NOISE = "noise_host"; const val K_VM = "preferred_vm_id"
+        const val K_API_V2 = "api_url_v2"; const val K_NOISE = "noise_host"; const val K_VM = "preferred_vm_id"; const val K_CHAT = "chat_id"
 
         private val APPROVAL = Regex("\\b(should i|shall i|want me to|ok to|okay to|confirm|go ahead)\\b.*\\?\\s*$", RegexOption.IGNORE_CASE)
         fun looksLikeApproval(text: String) = APPROVAL.containsMatchIn(text.trim())
