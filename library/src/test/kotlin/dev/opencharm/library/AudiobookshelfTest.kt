@@ -54,7 +54,7 @@ class AudiobookshelfTest {
         ))
         val a = Audiobookshelf(f, login, "dev") { saved = it }
         val books = a.inProgress()
-        assertEquals(listOf(Entry("book:B1", "Dune", "Frank Herbert", browsable = true, playable = true, durationMs = 75_600_500)), books)
+        assertEquals(listOf(Entry("book:B1", "Dune", "Frank Herbert", browsable = true, playable = true, durationMs = 75_600_500, image = "abs:/api/items/B1/cover?width=400&format=jpeg")), books)
         assertEquals("ACC2", saved!!.access); assertEquals("REF2", saved!!.refresh)
     }
 

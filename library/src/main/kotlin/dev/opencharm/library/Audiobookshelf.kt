@@ -100,7 +100,7 @@ class Audiobookshelf(private val http: Http, login: Login, private val deviceId:
     fun tracks(s: Session, fromMs: Long = s.currentMs): List<Track> {
         val (first, into) = s.locate(fromMs)
         return s.files.mapIndexed { i, f ->
-            Track("$BOOK${s.itemId}#$i", s.title, s.author, null, f.durationMs, SCHEME + f.path, if (i == first) into else 0, f.offsetMs)
+            Track("$BOOK${s.itemId}#$i", s.title, s.author, null, f.durationMs, SCHEME + f.path, if (i == first) into else 0, f.offsetMs, cover(s.itemId))
         }.drop(first)
     }
 
@@ -119,6 +119,9 @@ class Audiobookshelf(private val http: Http, login: Login, private val deviceId:
 
     /** Where a book file streams from. The token in it is the current one, so build it just before playing. */
     fun streamUrl(path: String): String = login.url + path + (if ('?' in path) "&" else "?") + "token=" + (login.token ?: "")
+
+    /** A book's cover, as an "abs:" url (it needs the token). */
+    fun cover(itemId: String) = SCHEME + "/api/items/${itemId.removePrefix(BOOK)}/cover?width=400&format=jpeg"
 
     /** A track's url as it can be streamed now. */
     fun resolve(url: String): String = if (url.startsWith(SCHEME)) streamUrl(url.removePrefix(SCHEME)) else url
@@ -149,7 +152,8 @@ class Audiobookshelf(private val http: Http, login: Login, private val deviceId:
         val media = o["media"]?.jsonObject
         val md = media?.get("metadata")?.jsonObject
         if (o.str("mediaType") == "podcast") return@mapNotNull Entry(BOOK + id, md?.str("title") ?: "Podcast", PODCAST)
-        Entry(BOOK + id, md?.str("title") ?: "Untitled", md?.str("authorName"), browsable = true, playable = true, durationMs = sec(media?.get("duration")))
+        Entry(BOOK + id, md?.str("title") ?: "Untitled", md?.str("authorName"), browsable = true, playable = true, durationMs = sec(media?.get("duration")),
+            image = cover(id))
     }
 
     private fun sec(e: JsonElement?): Long = ((e as? kotlinx.serialization.json.JsonPrimitive)?.doubleOrNull ?: 0.0).let { (it * 1000).toLong() }

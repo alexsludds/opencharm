@@ -14,6 +14,8 @@ data class Entry(
     /** Can be played; a browsable entry can be playable too (play the whole album). */
     val playable: Boolean = false,
     val durationMs: Long = 0,
+    /** Cover art: a URL, or "abs:<path>" for one that needs the server's current token. */
+    val image: String? = null,
 )
 
 /** One thing in the play queue: where to stream it from, and what to show while it plays. */
@@ -28,6 +30,8 @@ data class Track(
     val startMs: Long = 0,
     /** Where this file starts within the whole book, for books split into several files. */
     val offsetMs: Long = 0,
+    /** Cover art, as [Entry.image]. */
+    val art: String? = null,
 )
 
 /** The HTTP the clients need. The app uses OkHttp; tests use a fake. */
