@@ -45,6 +45,17 @@ class KipView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         val t0 = System.nanoTime()
+        drawFace(canvas)
+        frameStats(t0)
+        if (!running) return
+        when {
+            renderer.state.id == "ambient" -> postInvalidateDelayed(250)
+            else -> postInvalidateOnAnimation()
+        }
+    }
+
+    /** One frame of the whole face. Also called by [SosCover]. */
+    fun drawFace(canvas: Canvas) {
         val size = minOf(width, height).toDouble()
         canvas.save()
         canvas.translate(((width - size) / 2).toFloat(), ((height - size) / 2).toFloat())
@@ -62,12 +73,6 @@ class KipView(context: Context) : View(context) {
             kip3d.draw(canvas, dst, now(), if (id == "ambient") 0.42f else 1f, States.glowOverride)
         }
         canvas.restore()
-        frameStats(t0)
-        if (!running) return
-        when {
-            renderer.state.id == "ambient" -> postInvalidateDelayed(250)
-            else -> postInvalidateOnAnimation()
-        }
     }
 
     /** Frame time and drops for the battery and performance log. */

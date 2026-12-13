@@ -10,6 +10,7 @@ adb shell wm density 300
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 adb install -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb shell pm grant dev.opencharm.app android.permission.RECORD_AUDIO
+adb shell appops set dev.opencharm.app SYSTEM_ALERT_WINDOW allow
 adb shell pm grant dev.opencharm.app android.permission.ACCESS_COARSE_LOCATION
 adb shell cmd notification allow_listener dev.opencharm.app/dev.opencharm.app.MediaListener || true
 

@@ -89,6 +89,33 @@ class LauncherScreensTest {
         assertFalse("a tap hides it", d.face.value.status == "Approve in the Muse app")
     }
 
+    /** A message like the LOKMAT firmware's, in the same place, must be hidden and then leave nothing behind. */
+    @Test fun sosMessageIsCovered() {
+        fun bright(): Int {
+            val b = inst.uiAutomation.takeScreenshot()
+            // Count the message's light grey in the dark gap beside Kip's feet.
+            var n = 0
+            for (y in (b.height * .6).toInt() until (b.height * .73).toInt()) for (x in (b.width * .3).toInt() until (b.width * .7).toInt()) {
+                val p = b.getPixel(x, y); val r = (p shr 16) and 255; val g = (p shr 8) and 255; val bl = p and 255
+                if (r in 150..245 && maxOf(r, g, bl) - minOf(r, g, bl) < 14) n++
+            }
+            return n
+        }
+        fun toast() = inst.runOnMainSync {
+            android.widget.Toast.makeText(ctx, "SOS not enabled", android.widget.Toast.LENGTH_LONG).apply {
+                setGravity(android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL, 0, (device.displayHeight * .597).toInt())
+            }.show()
+        }
+        toast(); SystemClock.sleep(900)
+        val open = bright()
+        scenario.onActivity { it.sosCover.show() }
+        SystemClock.sleep(500)
+        val covered = bright(); shot("00-sos-covered")
+        scenario.onActivity { it.sosCover.hide() }
+        assertTrue("the test message shows when not covered ($open)", open > 1000)
+        assertTrue("the message shows through the cover ($covered of $open)", covered < open / 10)
+    }
+
     @Test fun walkThroughScreens() {
         shot("01-kip-idle")
 
