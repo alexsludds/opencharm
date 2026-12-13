@@ -70,6 +70,10 @@ addons() {
     r="$(kip jellyfin --arg "$(b64 "$JF_URL"):$(b64 "$JF_USER"):$(b64 "$JF_PASS")")"
     case "$r" in ok) ok "Kip signed in to your music on $JF_URL" ;; *) warn "Kip couldn't sign in to Jellyfin: ${r#failed }" ;; esac
   fi
+  if [ -n "$ABS_URL" ] && [ -n "$ABS_PASS" ]; then
+    r="$(kip audiobookshelf --arg "$(b64 "$ABS_URL"):$(b64 "$ABS_USER"):$(b64 "$ABS_PASS")")"
+    case "$r" in ok) ok "Kip signed in to your audiobooks on $ABS_URL" ;; *) warn "Kip couldn't sign in to Audiobookshelf: ${r#failed }" ;; esac
+  fi
   case ",$ADDONS," in *,jellify,*) [ -z "$JF_URL" ] || jellify_login ;; esac
   case ",$ADDONS," in *,audiobookshelf,*) [ -z "$ABS_URL" ] || abs_login ;; esac
   case ",$ADDONS," in *,pocketcasts,*) [ -z "$PC_EMAIL" ] || pc_login ;; esac
