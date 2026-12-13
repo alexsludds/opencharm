@@ -37,6 +37,23 @@ class KipRenderTest {
         System.getProperty("kipOut")?.takeIf { it.isNotEmpty() }?.let { ImageIO.write(sheet, "png", File(it, "kip-sheet.png")) }
     }
 
+    @Test fun clockAndBatteryShareTheTopLine() {
+        val size = 466
+        val cases = listOf(Triple("8:36 PM", 1.0, true), Triple("12:59 AM", .85, false), Triple("1:11 PM", .08, false), Triple("10:09 AM", .4, true))
+        val sheet = BufferedImage(size * 2, size * 2, BufferedImage.TYPE_INT_RGB)
+        cases.forEachIndexed { i, (clock, level, charging) ->
+            fun draw(battery: Double?) = BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB).also { img ->
+                val r = KipRenderer(); r.set(States.idle, 0.0)
+                r.frame(AwtSurface(img), size.toDouble(), 0.0, null, "Muse", clock, reduceMotion = true, battery = battery, charging = charging)
+            }
+            val img = draw(level); val without = draw(null)
+            val changed = (0 until size).sumOf { x -> (30 until 75).count { y -> img.getRGB(x, y) != without.getRGB(x, y) } }
+            assertTrue("$clock: no battery drawn", changed > 300)
+            sheet.createGraphics().drawImage(img, (i % 2) * size, (i / 2) * size, null)
+        }
+        System.getProperty("kipOut")?.takeIf { it.isNotEmpty() }?.let { ImageIO.write(sheet, "png", File(it, "kip-clock.png")) }
+    }
+
     @Test fun blendingBetweenStatesIsSmooth() {
         val r = KipRenderer()
         val img = BufferedImage(100, 100, BufferedImage.TYPE_INT_ARGB)
