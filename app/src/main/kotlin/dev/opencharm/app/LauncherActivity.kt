@@ -34,6 +34,7 @@ import kotlin.concurrent.thread
 class LauncherActivity : Activity(), PluginUi {
     private val app get() = application as CharmApp
     private lateinit var kip: KipView
+    internal lateinit var sosCover: SosCover; private set
     private val main = Handler(Looper.getMainLooper())
     private var faceJob: Job? = null
     @Volatile private var recorder: VoiceRecorder? = null
@@ -55,6 +56,7 @@ class LauncherActivity : Activity(), PluginUi {
         ComeBack.cancel(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD)
         kip = KipView(this)
+        sosCover = SosCover(this, kip)
         panel = Panel(this)
         root = android.widget.FrameLayout(this).apply {
             setBackgroundColor(android.graphics.Color.BLACK)
@@ -120,6 +122,7 @@ class LauncherActivity : Activity(), PluginUi {
         app.plugins.ui = null
         app.kipShowing = false
         heldKey.reset()
+        sosCover.hide()
         closeOverlay() // never leave codes or a keypad up behind another app
         kip.running = false
         unregisterReceiver(battery); unregisterReceiver(screen); unregisterReceiver(net)
@@ -201,6 +204,8 @@ class LauncherActivity : Activity(), PluginUi {
             else -> HeldKey.Verdict.PASS
         }
         if (event.repeatCount == 0) Log.i("Keys", "${event.action} ${KeyEvent.keyCodeToString(k)} flags=${event.flags} $verdict")
+        if (k == KeyEvent.KEYCODE_F9 && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && overlay == null) sosCover.onDown(event.eventTime)
+        if (k == KeyEvent.KEYCODE_F9 && event.action == KeyEvent.ACTION_UP) sosCover.onUp(event.eventTime)
         if (verdict == HeldKey.Verdict.SWALLOW) return true
         // The firmware's framework drops this button's release on the way to onKeyUp after a hold of a second or more.
         if (k == KeyEvent.KEYCODE_F9 && event.action == KeyEvent.ACTION_UP) return onKeyUp(k, event)
