@@ -15,6 +15,7 @@ import android.bluetooth.le.AdvertiseData
 import android.bluetooth.le.AdvertiseSettings
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.wifi.WifiManager
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelUuid
@@ -134,6 +135,18 @@ class BleSetupServer(
         override fun isOnline(): Boolean {
             val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
             @Suppress("DEPRECATION") return cm.activeNetworkInfo?.isConnected == true
+        }
+
+        /**
+         * From NetworkInfo first: on Android 8.1 WifiInfo hides the name while location is off.
+         * Asks for Wi-Fi by type, since a VPN (Tailscale) can be the active network.
+         */
+        @Suppress("DEPRECATION")
+        override fun wifiSsid(): String? {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val wifi = cm.getNetworkInfo(ConnectivityManager.TYPE_WIFI)?.takeIf { it.isConnected } ?: return null
+            return SetupController.cleanSsid(wifi.extraInfo)
+                ?: (context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager).connectionInfo?.ssid
         }
     }
 

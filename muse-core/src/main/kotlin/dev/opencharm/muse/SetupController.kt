@@ -38,8 +38,16 @@ class SetupController(
     }
     interface Network {
         fun isOnline(): Boolean
-        /** The one "network" offered in a scan when already online, marked open so the app skips the password. */
-        fun currentConnectionEntry(): JsonObject = buildJsonObject { put("ssid", "Cellular"); put("rssi", -40); put("secure", false) }
+        /** The connected Wi-Fi network's name as Android reports it (it may be quoted), or null when not on Wi-Fi. */
+        fun wifiSsid(): String? = null
+        /**
+         * The one "network" offered in a scan when already online, marked open so the app skips the password.
+         * It carries the real Wi-Fi name: the Muse app fails at this step when given a made-up one
+         * (facebookincubator/muse-gadget-sdk#79).
+         */
+        fun currentConnectionEntry(): JsonObject = buildJsonObject {
+            put("ssid", cleanSsid(wifiSsid()) ?: CURRENT_CONNECTION_LABEL); put("rssi", -40); put("secure", false)
+        }
     }
 
     private val assembler = ChunkAssembler()
@@ -164,6 +172,15 @@ class SetupController(
     private fun sendLocked(text: String) = transport.sendPackets(BleFraming.encodeChunks(text.toByteArray(), transport.mtu()))
 
     companion object {
+        /** Offered when online without Wi-Fi (LTE); the same label as Meta's Linux SDK. */
+        const val CURRENT_CONNECTION_LABEL = "Use current connection"
+
+        /** Drops Android's quotes around an SSID; null for a blank or hidden ("<unknown ssid>") one. */
+        fun cleanSsid(raw: String?): String? {
+            val s = if (raw != null && raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"')) raw.substring(1, raw.length - 1) else raw
+            return s?.takeIf { it.isNotBlank() && it != "<unknown ssid>" && it != "0x" }
+        }
+
         val SERVICE_UUID = "7fdd3d1c-38ea-46cf-8b46-314ecf5f240c"
         val RX_UUID = "4d593029-28a2-4a6e-a1f0-3c2d5e8f9b01"
         val TX_UUID = "d75dc4ca-7b2b-4e9c-8f0a-1d2e3f4a5b6c"
