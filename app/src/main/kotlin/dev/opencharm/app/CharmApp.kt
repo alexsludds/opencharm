@@ -24,6 +24,7 @@ class CharmApp : Application() {
     lateinit var lights: Lights; private set
     lateinit var muse: MuseProvider; private set
     lateinit var player: ReplyPlayer; private set
+    lateinit var earbuds: Earbuds; private set
     lateinit var media: Media; private set
     /** Kip's own player, and the servers it plays from. */
     lateinit var sources: Sources; private set
@@ -57,6 +58,8 @@ class CharmApp : Application() {
         media = Media(this) { playing, title -> Telemetry.on("music", playing); director.setMusic(playing && plugins.isOn("listening"), title) }
         media.start()
         sources = Sources(this, store, KipPlayer(this))
+        earbuds = Earbuds(this).also { it.start() }
+        sources.player.beforePlay = { earbuds.connect("playing", force = true) }
         Hub.start(this)
         watchHeadphones()
         scope.launch {

@@ -81,8 +81,12 @@ class KipPlayer(private val context: Context) {
     fun unlisten(l: () -> Unit) { listeners.remove(l) }
 
     /** Replaces the queue and plays from [start]. */
+    /** Called as playback starts, e.g. to bring the earbuds over. */
+    var beforePlay: () -> Unit = {}
+
     fun play(tracks: List<Track>, start: Int = 0) {
         if (tracks.isEmpty()) return
+        beforePlay()
         queue = tracks; load(start.coerceIn(0, tracks.size - 1), true)
     }
 

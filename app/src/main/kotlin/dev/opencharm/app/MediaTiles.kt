@@ -86,8 +86,12 @@ class MediaTiles(private val activity: LauncherActivity) : FrameLayout(activity)
                 setPadding(u(14.0), 0, u(14.0), u(4.0))
             })
         }
+        // Brings your earbuds over; with none paired yet (or none to ask for), opens Bluetooth settings.
         tiles.add(Triple("Earbuds", context.getDrawable(android.R.drawable.stat_sys_data_bluetooth)) {
-            close(); activity.openOutside(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS))
+            close()
+            if (app.earbuds.connect("tile", force = true)) android.widget.Toast.makeText(context, "Connecting your earbuds…", android.widget.Toast.LENGTH_SHORT).show()
+            else if (app.earbuds.connected) android.widget.Toast.makeText(context, "Earbuds connected", android.widget.Toast.LENGTH_SHORT).show()
+            else activity.openOutside(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS))
         })
         // Two per row; a lone last tile sits centred.
         tiles.chunked(2).forEach { pair ->
