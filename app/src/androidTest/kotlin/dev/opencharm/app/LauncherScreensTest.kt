@@ -116,6 +116,16 @@ class LauncherScreensTest {
         assertTrue("the message shows through the cover ($covered of $open)", covered < open / 10)
     }
 
+    /** Swiping sideways on Kip shows the player tiles; the button goes back. */
+    @Test fun swipeShowsPlayerTiles() {
+        val w = device.displayWidth; val h = device.displayHeight
+        device.swipe((w * .8).toInt(), h / 2, (w * .2).toInt(), h / 2, 12)
+        assertNotNull("tiles open", device.wait(Until.findObject(By.text("Earbuds")), 3000))
+        SystemClock.sleep(400); shot("00-tiles")
+        device.pressBack()
+        assertTrue("tiles close", device.wait(Until.gone(By.text("Earbuds")), 3000))
+    }
+
     @Test fun walkThroughScreens() {
         shot("01-kip-idle")
 
