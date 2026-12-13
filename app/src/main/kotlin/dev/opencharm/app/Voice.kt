@@ -78,17 +78,20 @@ class VoiceRecorder(private val onLevel: (Double) -> Unit) {
 class ReplyPlayer(private val context: Context, private val onDone: () -> Unit) {
     private var player: MediaPlayer? = null
 
+    /** Plays a reply; [onDone] runs exactly once when it ends, fails or is stopped, so Kip never stays on "speaking". */
     fun play(mp3: ByteArray) {
-        stop()
-        val f = File(context.cacheDir, "reply.mp3").apply { writeBytes(mp3) }
-        player = MediaPlayer().apply {
-            @Suppress("DEPRECATION") setAudioStreamType(AudioManager.STREAM_MUSIC)
-            setDataSource(f.path)
-            setOnCompletionListener { stop(); onDone() }
-            setOnErrorListener { _, _, _ -> stop(); onDone(); true }
-            prepare(); start()
-        }
+        player?.let { old -> player = null; try { old.release() } catch (_: Exception) {} } // replaced: this reply now speaks
+        try {
+            val f = File(context.cacheDir, "reply.mp3").apply { writeBytes(mp3) }
+            player = MediaPlayer().apply {
+                @Suppress("DEPRECATION") setAudioStreamType(AudioManager.STREAM_MUSIC)
+                setDataSource(f.path)
+                setOnCompletionListener { stop() }
+                setOnErrorListener { _, _, _ -> stop(); true }
+                prepare(); start()
+            }
+        } catch (e: Exception) { stop(); onDone() }
     }
 
-    fun stop() { player?.release(); player = null }
+    fun stop() { val p = player ?: return; player = null; try { p.release() } catch (_: Exception) {}; onDone() }
 }

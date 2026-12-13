@@ -66,9 +66,13 @@ class Director {
                 if (!hadApproval) flash(if (text.isNullOrBlank()) States.done else States.speak, text?.let(::short) ?: "Done", 5000)
             }
         }
+        if (e !is AgentEvent.Connection && e !is AgentEvent.Notify) turnAt = SystemClock.uptimeMillis()
         touch()
         recompute()
     }
+
+    /** When the turn last moved; a turn that goes quiet this long ends, so Kip can't be left speaking or thinking. */
+    private var turnAt = 0L
 
     private fun clearTurn(keepApproval: Boolean = false) {
         listening = false; thinking = null; tool = null; toolProgress = null; speaking = false; reply = null
@@ -122,6 +126,11 @@ class Director {
     private fun recompute() {
         val now = SystemClock.uptimeMillis()
         if (flash != null && now > flashUntil) flash = null
+        if ((speaking || reply != null || thinking != null || tool != null) && approval == null &&
+            now - turnAt > if (speaking) STUCK_SPEAKING_MS else STUCK_TURN_MS) {
+            android.util.Log.w("Director", "turn went quiet; back to rest")
+            clearTurn(keepApproval = true)
+        }
         States.batteryLevel = battery
         States.timerProgress = timer?.first
         States.taskProgress = if (tool == null && updating != null) updating!!.first else toolProgress
@@ -172,6 +181,9 @@ class Director {
 
     companion object {
         const val AMBIENT_AFTER_MS = 10_000L
+        /** Muse's own turn end comes within 30 s of its last event; past this the turn was lost. */
+        const val STUCK_TURN_MS = 45_000L
+        const val STUCK_SPEAKING_MS = 120_000L
         /** The status line fits about 28 characters on the round face. */
         fun short(s: String, max: Int = 28): String {
             val one = s.replace(Regex("\\s+"), " ").trim()
