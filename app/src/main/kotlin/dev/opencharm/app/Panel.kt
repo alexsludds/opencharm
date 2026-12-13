@@ -148,6 +148,7 @@ class Panel(private val activity: LauncherActivity) : FrameLayout(activity) {
                 addView(row("Updates", "Build ${buildName()}") { go(::updates) })
                 addView(row("Brain", "${app.provider.name}, ${connText()}") { go(::brain) })
                 addView(row("Talk button", keyName(app.settings.talkKey)) { go(::talk) })
+                if (app.plugins.isOn("listening")) addView(row("Listening", "Music, podcasts, audiobooks") { go(::listening) })
                 addView(row("Pairing and accounts", "Muse, TP-Link, Tailscale") { go(::setup) })
                 addView(row("About", "opencharm ${BuildInfo.VERSION}") { go(::about) })
             }
@@ -242,6 +243,16 @@ class Panel(private val activity: LauncherActivity) : FrameLayout(activity) {
             (current.getChildAt(0) as LinearLayout).let { (it.getChildAt(1) as TextView).text = keyName(Settings.ANY_KEY) }
         })
         addView(row("Hold screen to talk", "For when the crown can't be read", switch = app.settings.holdScreenToTalk to { on: Boolean -> app.settings.holdScreenToTalk = on }))
+    }
+
+    private fun listening() = page("Listening") {
+        for (kind in Media.Kind.values()) {
+            val pkg = app.media.player(kind)
+            val name = pkg?.let { p -> try { context.packageManager.getApplicationLabel(context.packageManager.getApplicationInfo(p, 0)).toString() } catch (_: Exception) { p } }
+            addView(if (pkg == null) row(kind.label, "Not installed; run setup with Listening on").apply { alpha = .45f }
+                    else row(kind.label, name ?: "") { close(); app.media.open(kind) })
+        }
+        addView(row("Earbuds", "Pair Bluetooth headphones") { close(); activity.openOutside(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)) })
     }
 
     private fun setup() = page("Pairing") {

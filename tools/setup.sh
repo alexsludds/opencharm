@@ -179,6 +179,23 @@ elif curl -fsSL -o "$WORK/tailscale.apk" "https://pkgs.tailscale.com/stable/tail
   && { adb install -r "$WORK/tailscale.apk" >/dev/null 2>&1 || { online; adb install -r "$WORK/tailscale.apk" >/dev/null 2>&1; }; }; then ok "Tailscale installed"
 else warn "Couldn't install Tailscale; get it from the Play Store later."; fi
 
+case ",$PLUGINS," in *,listening=1,*)
+  # Official builds only: GitHub releases and F-Droid.
+  get_apk() { # package, name, url
+    if sh_ pm list packages "$1" | grep -q "package:$1\$"; then ok "$2 already installed"; return; fi
+    if [ -n "$3" ] && curl -fsSL -o "$WORK/$1.apk" "$3" 2>/dev/null \
+      && { adb install -r "$WORK/$1.apk" >/dev/null 2>&1 || { online; adb install -r "$WORK/$1.apk" >/dev/null 2>&1; }; }; then ok "$2 installed"
+    else warn "Couldn't install $2; run setup again to retry."; fi
+    rm -f "$WORK/$1.apk"
+  }
+  gh_apk() { curl -fsSL "https://api.github.com/repos/$1/releases" 2>/dev/null | grep -o '"browser_download_url": *"[^"]*"' | cut -d'"' -f4 | grep -E "$2" | head -1; }
+  AP_VC="$(curl -fsSL https://f-droid.org/api/v1/packages/de.danoeh.antennapod 2>/dev/null | grep -o '"suggestedVersionCode":[0-9]*' | cut -d: -f2)"
+  get_apk com.cosmonautical.jellify "Jellify (music)" "$(gh_apk Jellify-Music/App 'arm64-v8a-release\.apk$')"
+  get_apk de.danoeh.antennapod "AntennaPod (podcasts)" "${AP_VC:+https://f-droid.org/repo/de.danoeh.antennapod_$AP_VC.apk}"
+  get_apk com.audiobookshelf.app "Audiobookshelf" "$(gh_apk advplyr/audiobookshelf-app '/app-release\.apk$')"
+  ;;
+esac
+
 bold "8/8  Muse"
 if [ -n "$TOKEN" ]; then
   GOT="$(kip token --arg "$(b64 "$TOKEN")")"; TOKEN=""
