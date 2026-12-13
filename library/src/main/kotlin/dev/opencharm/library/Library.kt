@@ -1,0 +1,40 @@
+package dev.opencharm.library
+
+/**
+ * What Kip's own player browses and plays: music from Jellyfin, books from Audiobookshelf,
+ * shows from a Pocket Casts account. Each source turns its server's lists into [Entry]s, so one
+ * watch-sized screen can show any of them.
+ */
+data class Entry(
+    val id: String,
+    val title: String,
+    val subtitle: String? = null,
+    /** Opens a list of more entries (an album, an artist, a playlist). */
+    val browsable: Boolean = false,
+    /** Can be played; a browsable entry can be playable too (play the whole album). */
+    val playable: Boolean = false,
+    val durationMs: Long = 0,
+)
+
+/** One thing in the play queue: where to stream it from, and what to show while it plays. */
+data class Track(
+    val id: String,
+    val title: String,
+    val artist: String? = null,
+    val album: String? = null,
+    val durationMs: Long = 0,
+    val url: String,
+    /** Where to start, for a book or an episode partly heard. */
+    val startMs: Long = 0,
+)
+
+/** The HTTP the clients need. The app uses OkHttp; tests use a fake. */
+fun interface Http {
+    fun send(method: String, url: String, headers: Map<String, String>, body: String?): Response
+    data class Response(val code: Int, val body: String)
+}
+
+class LibraryException(message: String) : Exception(message)
+
+/** A server's name for an item as a URL path or query value. */
+internal fun enc(s: String): String = java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20")

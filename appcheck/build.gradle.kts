@@ -23,6 +23,7 @@ dependencies {
     implementation(project(":kasa"))
     implementation(project(":otp"))
     implementation(project(":intents"))
+    implementation(project(":library"))
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")

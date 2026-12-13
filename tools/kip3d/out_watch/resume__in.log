@@ -1,0 +1,11 @@
+/private/tmp/claude-501/s/173206392928/scratchpad/wt/tools/kip3d/kip.py:39: DeprecationWarning: 'Material.use_nodes' is expected to be removed in Blender 6.0
+  mat.use_nodes = True
+/private/tmp/claude-501/s/173206392928/scratchpad/wt/tools/kip3d/kip.py:764: DeprecationWarning: 'World.use_nodes' is expected to be removed in Blender 6.0
+  w = bpy.data.worlds.new('W'); sc.world = w; w.use_nodes = True
+00:03.999  render           | Saved: 'out_watch/resume__in/f0002.png'
+00:06.637  render           | Saved: 'out_watch/resume__in/f0003.png'
+00:08.831  render           | Saved: 'out_watch/resume__in/f0004.png'
+00:10.943  render           | Saved: 'out_watch/resume__in/f0005.png'
+00:13.511  render           | Saved: 'out_watch/resume__in/f0006.png'
+00:15.950  render           | Saved: 'out_watch/resume__in/f0007.png'
+GPU devices: [('Apple M2 Pro', 'CPU', False), ('Apple M2 Pro (GPU - 19 cores)', 'METAL', True)]
