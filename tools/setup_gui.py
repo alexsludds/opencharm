@@ -145,8 +145,8 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.55 ui-monospace,Menl
 <label for="wifi_password">Wi-Fi password</label><input id="wifi_password" type="password" autocomplete="off">
 <label for="token">Muse SDK token</label><input id="token" type="password" autocomplete="off"><small>From gadgets.muse.ai, under SDK tokens.</small>
 <fieldset><legend>Plugins</legend><div id="plugins"></div><small>You can change these later on the watch: swipe up &gt; Plugins.</small></fieldset>
-<div id="tplink" hidden><label for="tplink_user">TP-Link email (optional)</label><input id="tplink_user" autocomplete="off" autocapitalize="off" spellcheck="false">
-<label for="tplink_password">TP-Link password (optional)</label><input id="tplink_password" type="password" autocomplete="off"><small>Only needed to control the lights away from home.</small></div>
+<div id="tplink" hidden><label for="tplink_user">TP-Link ID email (optional)</label><input id="tplink_user" autocomplete="off" autocapitalize="off" spellcheck="false">
+<label for="tplink_password">TP-Link ID password (optional)</label><input id="tplink_password" type="password" autocomplete="off"><small>This is the email and password you use to sign in to the Kasa app on your phone (or the Tapo app, which uses the same TP-Link ID). To see which email it is, open Kasa and tap Me. If you've forgotten the password, sign out of Kasa and tap Forgot Password on its sign-in screen. You only need this to control the lights away from home; on home Wi-Fi they work without it.</small></div>
 <fieldset><legend>Add-ons</legend><div id="addons"></div><small>You can add these any time later: open this window again and press Install add-ons.</small></fieldset>
 <button class="go" id="go">Set up the watch</button><button type="button" class="go alt" id="addonly" hidden>Install add-ons only</button></form>
 <section id="out" hidden><strong id="status" role="status">Setting up…</strong><div id="todo" hidden><p></p><strong>Still to do for your plugins</strong><ul></ul></div><pre id="log"></pre><button class="go" id="back" hidden>Back</button></section>
