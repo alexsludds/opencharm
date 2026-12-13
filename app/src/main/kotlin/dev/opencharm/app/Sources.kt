@@ -39,6 +39,12 @@ class Sources(private val context: Context, private val store: SecureStore, val 
         p.getString("device", null) ?: ("opencharm-" + UUID.randomUUID().toString().take(8)).also { p.edit().putString("device", it).apply() }
     }
 
+    /** Cover art; book covers need the server's current token, like book files. */
+    val covers = Covers(context) { url ->
+        val real = if (url.startsWith(Audiobookshelf.SCHEME)) books?.resolve(url) ?: return@Covers null else url
+        client.newCall(Request.Builder().url(real).build()).execute().use { r -> if (r.isSuccessful) r.body?.bytes() else null }
+    }
+
     var jellyfin: Jellyfin? = Jellyfin.Login.decode(store.get(JELLYFIN))?.let { Jellyfin(http, it, deviceId) }; private set
 
     var books: Audiobookshelf? = Audiobookshelf.Login.decode(store.get(ABS))?.let(::abs); private set
@@ -48,6 +54,9 @@ class Sources(private val context: Context, private val store: SecureStore, val 
     var podcasts: PocketCasts? = PocketCasts.Login.decode(store.get(PC))?.let(::pc); private set
     private fun pc(l: PocketCasts.Login) = PocketCasts(http, l) { store.put(PC, it.encode()) }
     val downloads = PodcastDownloads(context)
+
+    /** For the screen tests: use these accounts for now, without saving them. */
+    fun useForTests(music: Jellyfin?, audiobooks: Audiobookshelf?, pocketCasts: PocketCasts?) { jellyfin = music; books = audiobooks; podcasts = pocketCasts }
     private var lastEpisodeSync = 0L
 
     /** The book being listened to, and how much has been heard since the server was last told. */
@@ -81,6 +90,15 @@ class Sources(private val context: Context, private val store: SecureStore, val 
         if (book?.id != s.id) closeBook()
         book = s; heardMs = 0; sentAt = -1; tickAt = android.os.SystemClock.elapsedRealtime()
         player.play(a.tracks(s, fromMs))
+    }
+
+    /** Moves to [ms] of the whole book, into another of its files if need be. */
+    fun seekBook(ms: Long) {
+        val b = book ?: return
+        val to = ms.coerceIn(0, b.durationMs)
+        val (file, _) = b.locate(to)
+        val now = player.current?.id?.substringAfterLast('#')?.toIntOrNull()
+        if (now == file) player.seekTo(to - b.files[file].offsetMs) else playBook(b, to)
     }
 
     private fun playingBook(): Boolean = book?.let { b -> player.current?.id?.startsWith(Audiobookshelf.BOOK + b.itemId + "#") } == true

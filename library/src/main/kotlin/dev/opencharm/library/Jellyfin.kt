@@ -87,17 +87,24 @@ class Jellyfin(private val http: Http, val login: Login, private val deviceId: S
         val id = o.str("Id") ?: return null
         val name = o.str("Name") ?: "Untitled"
         return when (o.str("Type")) {
-            "MusicAlbum" -> Entry(ALBUM + id, name, o.str("AlbumArtist"), browsable = true, playable = true)
-            "MusicArtist" -> Entry(ARTIST + id, name, null, browsable = true, playable = true)
-            "Playlist" -> Entry(PLAYLIST + id, name, o["ChildCount"]?.jsonPrimitive?.longOrNull?.let { "$it songs" }, browsable = true, playable = true)
-            "Audio" -> Entry(SONG + id, name, artists(o), playable = true, durationMs = ms(o))
+            "MusicAlbum" -> Entry(ALBUM + id, name, o.str("AlbumArtist"), browsable = true, playable = true, image = image(o))
+            "MusicArtist" -> Entry(ARTIST + id, name, null, browsable = true, playable = true, image = image(o))
+            "Playlist" -> Entry(PLAYLIST + id, name, o["ChildCount"]?.jsonPrimitive?.longOrNull?.let { "$it songs" }, browsable = true, playable = true, image = image(o))
+            "Audio" -> Entry(SONG + id, name, artists(o), playable = true, durationMs = ms(o), image = image(o))
             else -> null
         }
     }
 
     private fun track(o: JsonObject): Track {
         val id = o.str("Id")!!
-        return Track(SONG + id, o.str("Name") ?: "Untitled", artists(o), o.str("Album"), ms(o), streamUrl(id))
+        return Track(SONG + id, o.str("Name") ?: "Untitled", artists(o), o.str("Album"), ms(o), streamUrl(id), art = image(o))
+    }
+
+    /** An item's own picture, or for a song its album's. Jellyfin serves pictures without a token. */
+    private fun image(o: JsonObject): String? {
+        val own = (o["ImageTags"] as? JsonObject)?.get("Primary")?.let { o.str("Id") }
+        val id = own ?: o.str("AlbumPrimaryImageTag")?.let { o.str("AlbumId") } ?: return null
+        return login.url + "/Items/$id/Images/Primary?fillWidth=400&quality=85"
     }
 
     private fun artists(o: JsonObject): String? =

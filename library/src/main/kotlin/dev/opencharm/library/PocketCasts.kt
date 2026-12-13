@@ -31,16 +31,19 @@ class PocketCasts(private val http: Http, login: Login, private val saveLogin: (
         }
     }
 
-    data class Show(val uuid: String, val title: String, val author: String?)
+    data class Show(val uuid: String, val title: String, val author: String?) {
+        val image: String get() = art(uuid)
+    }
 
     data class Episode(
         val uuid: String, val podcast: String, val title: String, val showTitle: String?, val url: String,
         val durationMs: Long, val playedMs: Long, val status: Int, val published: String?,
     ) {
         val played: Boolean get() = status == PLAYED
+        val image: String get() = art(podcast)
         fun track(localFile: String? = null) = Track(
             EPISODE + uuid, title, showTitle, podcast, durationMs, localFile ?: url,
-            if (played || durationMs in 1..playedMs + 30_000) 0 else playedMs,
+            if (played || durationMs in 1..playedMs + 30_000) 0 else playedMs, art = image,
         )
     }
 
@@ -152,6 +155,9 @@ class PocketCasts(private val http: Http, login: Login, private val saveLogin: (
         const val CACHE = "https://podcast-api.pocketcasts.com"
         const val EPISODE = "episode:"
         const val UNPLAYED = 1; const val IN_PROGRESS = 2; const val PLAYED = 3
+
+        /** A show's cover art, from Pocket Casts' public image server. */
+        fun art(show: String) = "https://static.pocketcasts.com/discover/images/400/$show.jpg"
 
         fun signIn(http: Http, email: String, password: String): Login {
             val body = buildJsonObject { put("email", email.trim()); put("password", password); put("scope", "mobile") }.toString()
