@@ -80,26 +80,6 @@ class CharmApp : Application() {
     }
 
     fun stopRinging() { Buzz.stop(this); director.setAlarm(null) }
-}
-
-/** Keeps the process, and so the Muse session, alive. */
-class CharmService : Service() {
-    override fun onCreate() {
-        super.onCreate()
-        val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel("charm", "Charm", NotificationManager.IMPORTANCE_MIN))
-        val n = Notification.Builder(this, "charm").setContentTitle("Kip is here").setSmallIcon(android.R.drawable.star_on).build()
-        startForeground(1, n)
-    }
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_STICKY
-    override fun onBind(intent: Intent?): IBinder? = null
-}
-
-class BootReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        // Application.onCreate already started everything; bring Kip up.
-        context.startActivity(Intent(context, LauncherActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    }
 
     /** When headphones connect and nothing is playing, Kip offers to pick up the last audio. */
     private fun watchHeadphones() {
@@ -120,6 +100,26 @@ class BootReceiver : BroadcastReceiver() {
             addAction(Intent.ACTION_HEADSET_PLUG)
             addAction(android.bluetooth.BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
         })
+    }
+}
+
+/** Keeps the process, and so the Muse session, alive. */
+class CharmService : Service() {
+    override fun onCreate() {
+        super.onCreate()
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel("charm", "Charm", NotificationManager.IMPORTANCE_MIN))
+        val n = Notification.Builder(this, "charm").setContentTitle("Kip is here").setSmallIcon(android.R.drawable.star_on).build()
+        startForeground(1, n)
+    }
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_STICKY
+    override fun onBind(intent: Intent?): IBinder? = null
+}
+
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        // Application.onCreate already started everything; bring Kip up.
+        context.startActivity(Intent(context, LauncherActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
 }
