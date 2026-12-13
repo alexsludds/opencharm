@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -86,20 +87,33 @@ class MuseProvider(
 
     fun restart() = scope.launch { job?.cancelAndJoin(); link?.stop(); start() }
 
+    /** Skips the wait before the next try, without disturbing one in progress. */
+    fun retryNow() { retry.trySend(Unit) }
+    private val retry = Channel<Unit>(Channel.CONFLATED)
+    private var failures = 0
+    /** Why the last try failed, for Kip's face and the Brain page. */
+    @Volatile private var trouble = ""
+
     private suspend fun runLoop() {
-        var failures = 0
+        failures = 0
         while (kotlinx.coroutines.currentCoroutineContext().isActive) {
             if (!paired) { emit(AgentEvent.Connection(Conn.UNPAIRED)); delay(5000); continue }
             emit(AgentEvent.Connection(Conn.CONNECTING))
-            val outcome = try { connectOnce() } catch (e: Exception) { Log.w(TAG, "session failed: ${e.javaClass.simpleName}"); Outcome.CLOSED }
+            trouble = "Can't reach Muse"
+            retry.tryReceive()
+            val outcome = try { connectOnce() } catch (e: Exception) {
+                if (e is CancellationException && e !is TimeoutCancellationException) throw e
+                Log.w(TAG, "session failed: ${e.javaClass.simpleName}"); Outcome.CLOSED
+            }
+            Log.i(TAG, "not connected: $outcome, $trouble")
             when (outcome) {
                 Outcome.UNPAIRED -> { forgetPairing(); continue }
                 Outcome.STOPPED -> return
                 else -> {}
             }
             failures++
-            emit(AgentEvent.Connection(Conn.OFFLINE, "Reconnecting"))
-            delay(minOf(60_000L, 1000L shl minOf(failures, 6)))
+            emit(AgentEvent.Connection(Conn.OFFLINE, trouble))
+            withTimeoutOrNull(minOf(60_000L, 1000L shl minOf(failures, 6))) { retry.receive() }
         }
     }
 
@@ -110,12 +124,14 @@ class MuseProvider(
             val r = api.refresh(store.get(K_REFRESH) ?: "", identity.deviceId, sdkToken)
             if (r.value != null) { store.put(K_ACCESS, r.value!!.accessToken); store.put(K_REFRESH, r.value!!.refreshToken); res = api.fetchVms(r.value!!.accessToken) }
             else if (r.status == 401) return Outcome.UNPAIRED
+            else { trouble = if (r.status == null) "No internet" else "Sign-in refused (${r.status})"; return Outcome.CLOSED }
         }
-        if (res.status == null) { emit(AgentEvent.Connection(Conn.OFFLINE, "No signal")); return Outcome.CLOSED }
-        val vm = MuseApi.selectVm(res.value ?: emptyList(), store.get(K_VM)) ?: run {
-            emit(AgentEvent.Connection(Conn.AUTH_NEEDED, "No Muse found")); return Outcome.CLOSED
+        if (res.status == null) { trouble = "No internet"; return Outcome.CLOSED }
+        val vm = MuseApi.selectVm(res.value ?: emptyList(), store.get(K_VM))
+        if (vm == null || vm.sessionId.isEmpty()) {
+            trouble = if (res.status in 200..299) "No Muse found" else "Muse said ${res.status}"
+            return Outcome.CLOSED
         }
-        if (vm.sessionId.isEmpty()) return Outcome.CLOSED
         val id = identity
         val session = LinkSession(
             http, ServerHosts.noiseHost(store.get(K_NOISE)), vm.sessionId, vm.authToken,
@@ -125,11 +141,16 @@ class MuseProvider(
         link = session
         val runner = scope.async { session.run() }
         try {
-            session.registered.await()
+            withTimeout(REGISTER_TIMEOUT_MS) { session.registered.await() }
         } catch (e: Exception) {
             link = null
-            return runner.await()
+            if (e is CancellationException && e !is TimeoutCancellationException) { session.stop(); throw e }
+            if (e is TimeoutCancellationException) { session.stop(); return Outcome.CLOSED }
+            val out = runner.await()
+            if (out == Outcome.AUTH_REJECTED || out == Outcome.FORBIDDEN) trouble = "Muse refused this watch"
+            return out
         }
+        failures = 0
         emit(AgentEvent.Connection(Conn.ONLINE, session.museName ?: ""))
         val sub = scope.launch {
             // The side chat doesn't exist until its first message, so a 404 waits for one to be sent.
@@ -258,6 +279,7 @@ class MuseProvider(
 
     companion object {
         private const val TAG = "MuseProvider"
+        private const val REGISTER_TIMEOUT_MS = 40_000L
         const val K_MAC = "mac"; const val K_NODE = "node_id"; const val K_SDK = "sdk_token"
         const val K_ACCESS = "access_token"; const val K_REFRESH = "refresh_token"
         const val K_API_V2 = "api_url_v2"; const val K_NOISE = "noise_host"; const val K_VM = "preferred_vm_id"; const val K_CHAT = "chat_id"

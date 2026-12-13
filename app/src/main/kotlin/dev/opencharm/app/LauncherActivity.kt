@@ -82,7 +82,14 @@ class LauncherActivity : Activity(), PluginUi {
     private fun enterKiosk() {
         val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
         if (!dpm.isDeviceOwnerApp(packageName)) return
-        dpm.setLockTaskPackages(ComponentName(this, AdminReceiver::class.java), arrayOf(packageName))
+        val admin = ComponentName(this, AdminReceiver::class.java)
+        dpm.setLockTaskPackages(admin, arrayOf(packageName))
+        // Kip is the home screen for good, so leaving an app or finishing an update lands here.
+        try {
+            dpm.addPersistentPreferredActivity(admin, IntentFilter(Intent.ACTION_MAIN).apply {
+                addCategory(Intent.CATEGORY_HOME); addCategory(Intent.CATEGORY_DEFAULT)
+            }, ComponentName(this, LauncherActivity::class.java))
+        } catch (_: Exception) {}
         try { startLockTask() } catch (_: Exception) {}
     }
 
@@ -93,6 +100,8 @@ class LauncherActivity : Activity(), PluginUi {
         if (relock) { relock = false; enterKiosk() }
         alwaysOnTailscale()
         app.plugins.ui = this
+        app.kipShowing = true
+        app.updater.onStart = { panel.close() }
         kip.running = true
         faceJob = app.scope.launch {
             app.director.face.collect { f -> kip.show(f.state); kip.status = f.status }
@@ -107,6 +116,8 @@ class LauncherActivity : Activity(), PluginUi {
         super.onPause()
         faceJob?.cancel()
         app.plugins.ui = null
+        app.kipShowing = false
+        heldKey.reset()
         closeOverlay() // never leave codes or a keypad up behind another app
         kip.running = false
         unregisterReceiver(battery); unregisterReceiver(screen); unregisterReceiver(net)
@@ -168,6 +179,30 @@ class LauncherActivity : Activity(), PluginUi {
         if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) return false
         val k = app.settings.talkKey
         return k == Settings.ANY_KEY || k == keyCode
+    }
+
+    private val heldKey = HeldKey({ ms, r -> main.postDelayed(r, ms) }, { main.removeCallbacks(it) }, SystemClock::uptimeMillis) { k ->
+        val t = SystemClock.uptimeMillis()
+        onKeyUp(k, KeyEvent(t, t, KeyEvent.ACTION_UP, k, 0))
+    }
+
+    /** The LOKMAT firmware opens its volume slider a second into a side-button hold: shut it as it appears. */
+    private val shutVolume = Runnable { @Suppress("DEPRECATION") sendBroadcast(Intent(Intent.ACTION_CLOSE_SYSTEM_DIALOGS)) }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val k = event.keyCode
+        if (k == KeyEvent.KEYCODE_VOLUME_UP || k == KeyEvent.KEYCODE_VOLUME_DOWN) return super.dispatchKeyEvent(event)
+        val verdict = when (event.action) {
+            KeyEvent.ACTION_DOWN -> heldKey.down(k, event.repeatCount)
+            KeyEvent.ACTION_UP -> heldKey.up(k)
+            else -> HeldKey.Verdict.PASS
+        }
+        if (verdict == HeldKey.Verdict.SWALLOW) return true
+        if (k == KeyEvent.KEYCODE_F9 && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            main.removeCallbacks(shutVolume)
+            for (ms in VOLUME_SLIDER_MS) main.postAtTime(shutVolume, event.eventTime + ms)
+        }
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
@@ -373,6 +408,7 @@ class LauncherActivity : Activity(), PluginUi {
 
     private companion object {
         const val TAILSCALE = "com.tailscale.ipn"
+        val VOLUME_SLIDER_MS = longArrayOf(1_010, 1_040, 1_080, 1_140, 1_250, 1_500)
         const val HOLD_MS = 300L      // a press held this long is a squeeze
         const val MIN_TALK_MS = 300L  // shorter than this can't hold a word
     }

@@ -41,6 +41,9 @@ class Updater(private val app: CharmApp) {
     private val http = OkHttpClient.Builder().callTimeout(5, TimeUnit.MINUTES).build()
     private val prefs = app.getSharedPreferences("opencharm.update", Context.MODE_PRIVATE)
     @Volatile private var running = false
+    @Volatile private var installing = false
+    /** Called on the main thread when a new build starts downloading, so a screen covering Kip can step aside. */
+    var onStart: (() -> Unit)? = null
     /** What the last check found, for the panel's Updates page. */
     @Volatile var lastNote: String = "Not checked yet"; private set
 
@@ -89,7 +92,7 @@ class Updater(private val app: CharmApp) {
         val apkUrl = assets.urlOf { it == "opencharm.apk" } ?: return "Release $tag has no APK"
         val sumUrl = assets.urlOf { it == "opencharm.apk.sha256" } ?: return "Release $tag has no checksum"
 
-        withContext(Dispatchers.Main) { app.director.setUpdating(0.0, "Updating to build $build") }
+        withContext(Dispatchers.Main) { app.director.setUpdating(0.0, "Updating to build $build"); onStart?.invoke() }
         val apk = File(app.cacheDir, "update.apk")
         try {
             download(apkUrl, apk) { p -> app.scope.launch { app.director.setUpdating(p * .85, "Updating to build $build") } }
@@ -100,12 +103,18 @@ class Updater(private val app: CharmApp) {
             while (withContext(Dispatchers.Main) { app.director.busy || app.director.alarmRinging || app.director.approvalPending }) {
                 kotlinx.coroutines.delay(10_000)
             }
-            withContext(Dispatchers.Main) { app.director.setUpdating(1.0, "Installing build $build") }
+            withContext(Dispatchers.Main) { app.director.setUpdating(1.0, "Installing build $build. Back in a moment") }
             if (haveRollback) SafeBoot.startProbation(app, code)
+            installing = true
             install(app, apk)
+            app.scope.launch { kotlinx.coroutines.delay(90_000); installing = false; app.director.setUpdating(null, null) }
             return "Installing build $build" + if (haveRollback) "" else " (no rollback available)"
+        } catch (e: Exception) {
+            installing = false
+            throw e
         } finally {
-            withContext(Dispatchers.Main) { app.director.setUpdating(null, null) }
+            // Once Android has the new build it replaces this process: stay on the updating face until then.
+            if (!installing) withContext(Dispatchers.Main) { app.director.setUpdating(null, null) }
         }
     }
 
@@ -199,9 +208,20 @@ class InstallResult : BroadcastReceiver() {
     }
 }
 
-/** After an update replaces the app, bring Kip straight back. */
+/**
+ * After an update replaces the app, bring Kip straight back. The stock home
+ * screen can come up while the app is being replaced, and Android may hold
+ * back or drop a start just after that, so keep asking until Kip shows.
+ */
 class UpdatedReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
-        c.startActivity(Intent(c, LauncherActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        val app = c.applicationContext as CharmApp
+        app.scope.launch {
+            for (wait in longArrayOf(0, 1_000, 2_000, 3_000, 5_000, 10_000)) {
+                kotlinx.coroutines.delay(wait)
+                if (app.kipShowing) return@launch
+                app.startActivity(Intent(app, LauncherActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        }
     }
 }

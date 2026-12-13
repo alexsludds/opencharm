@@ -29,6 +29,8 @@ class CharmApp : Application() {
     lateinit var plugins: PluginHost; private set
     lateinit var voice: OnWatchVoice; private set
     lateinit var offline: OfflineBrain; private set
+    /** Kip's screen is in front. */
+    @Volatile var kipShowing = false
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     val provider: AgentProvider get() = muse
@@ -59,7 +61,9 @@ class CharmApp : Application() {
         }
         scope.launch { director.face.collect { Telemetry.kipState = it.state.id } }
         provider.start()
-        startService(Intent(this, CharmService::class.java))
+        // Not startService: Android refuses that when the app starts in the background, as it does right
+        // after an update or at boot, and the crash would keep Kip from coming back.
+        startForegroundService(Intent(this, CharmService::class.java))
         updater = Updater(this)
         updater.schedule()
     }
@@ -77,7 +81,6 @@ class CharmApp : Application() {
 class CharmService : Service() {
     override fun onCreate() {
         super.onCreate()
-        SafeBoot.watch(this) // before anything that could crash
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("charm", "Charm", NotificationManager.IMPORTANCE_MIN))
         val n = Notification.Builder(this, "charm").setContentTitle("Kip is here").setSmallIcon(android.R.drawable.star_on).build()

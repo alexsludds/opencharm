@@ -30,7 +30,7 @@ class Director {
     private var flashUntil = 0L
     // Device.
     var conn = Conn.CONNECTING; private set
-    private var connDetail = ""
+    var connDetail = ""; private set
     private var alarm: String? = null
     private var timer: Pair<Double, String>? = null
     private var battery = 1.0

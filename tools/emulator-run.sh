@@ -31,4 +31,18 @@ adb pull /sdcard/run.mp4 "$OUT/run.mp4" || true
 # The battery and performance log from this run, summarised (the emulator has no real battery).
 adb pull /sdcard/Android/data/dev.opencharm.app/files/telemetry/. "$OUT/telemetry/" >/dev/null 2>&1 || true
 python3 tools/telemetry_report.py "$OUT/telemetry" || true
-grep -q "OK (" instrument.log
+
+# An update must bring Kip back by itself, even from the stock home screen. Replacing the app kills
+# it, and Android then starts it in the background, where startService is refused.
+adb logcat -c
+adb shell input keyevent KEYCODE_HOME
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+BACK=no
+for _ in $(seq 1 30); do
+  adb shell dumpsys activity activities | grep -E "mResumedActivity|ResumedActivity:" | grep -q "dev.opencharm.app/.LauncherActivity" && { BACK=yes; break; }
+  sleep 1
+done
+adb exec-out screencap -p > "$OUT/after-update.png" || true
+adb logcat -d -b crash | tail -40
+echo "Kip came back after the update: $BACK"
+grep -q "OK (" instrument.log && [ "$BACK" = yes ] && ! adb logcat -d -b crash | grep -q "dev.opencharm.app"

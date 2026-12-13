@@ -23,13 +23,19 @@ class OfflineBrain(private val app: CharmApp) {
 
     /** Squeeze started: listen on the watch. Returns false if the watch can't transcribe. */
     fun startHold(): Boolean {
+        if (!app.settings.offlineOnly) app.muse.retryNow() // someone wants Muse: don't sit out the wait
         if (!app.voice.canDictate) return false
         app.voice.stopSpeaking()
         app.director.startListening()
         app.voice.dictate(
             onLevel = { app.director.onEvent(AgentEvent.Listening(it)) },
             onText = { text -> app.director.cancelListening(); app.scope.launch { handle(text) } },
-            onFail = { why -> app.director.cancelListening(); app.director.show(States.confused, why, 2500) },
+            onFail = { why ->
+                app.director.cancelListening()
+                // Not asked to be offline: the news is that Muse is out of reach, not that the fallback failed.
+                app.director.show(States.confused, if (app.settings.offlineOnly || why == "Didn't catch that") why
+                    else app.director.connDetail.ifBlank { "Can't reach Muse" }, 2500)
+            },
         )
         return true
     }
