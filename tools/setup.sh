@@ -71,16 +71,52 @@ addons() {
       if wait_for have_app au.com.shiftyjelly.pocketcasts; then ok "Pocket Casts installed"; else warn "Pocket Casts isn't installed yet"; fi
     fi ;;
   esac
-  echo "  Sign in to each app on the watch: swipe up on Kip > Listening."
+  case ",$ADDONS," in *,jellify,*) [ -z "$JF_URL" ] || jellify_login ;; esac
+  JF_PASS=""
+  echo "  Swipe left or right on Kip for your players. Sign in to any that still ask."
+}
+
+# Signs Jellify in to Jellyfin by filling its sign-in screens, which are too big to use on the watch.
+# The screen is shrunk while this runs. What you typed goes over USB to the watch only.
+jellify_login() {
+  local dens i
+  have_app com.cosmonautical.jellify || return 0
+  dens="$(sh_ wm density | sed -n 's/^Physical density: //p')"
+  # Fields by Jellify's test ids, so this doesn't depend on its wording or language.
+  ui_xy() { # test id -> "x y" of its centre, or nothing
+    sh_ "uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1; cat /data/local/tmp/ui.xml; rm -f /data/local/tmp/ui.xml" \
+      | tr '>' '\n' | grep "resource-id=\"[^\"]*$1\"" | head -1 | sed -n 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/p' \
+      | awk '{ printf "%d %d", ($1+$3)/2, ($2+$4)/2 }' || true
+  }
+  wait_ui() { local j xy; for j in $(seq 1 30); do xy="$(ui_xy "$1")"; [ -n "$xy" ] && { printf '%s' "$xy"; return 0; }; sleep 2; done; return 1; }
+  # Types without the text showing in this Mac's process list: it goes through adb's stdin, base64-encoded.
+  type_in() { printf 'input text "$(echo %s | base64 -d | sed "s/ /%%s/g")"\n' "$(b64 "$1")" | command adb shell >/dev/null 2>&1; }
+  fill() { local xy; xy="$(wait_ui "$1")" || return 1; sh_ input tap $xy >/dev/null; sleep 1; type_in "$2"; sh_ input keyevent 111 >/dev/null; sleep 1; } # 111: hide the keyboard
+  restore() { [ -z "$dens" ] || sh_ wm density "$dens" >/dev/null; sh_ input keyevent 3 >/dev/null; }
+  sh_ input keyevent 224 >/dev/null
+  [ -z "$dens" ] || sh_ wm density $((dens * 6 / 10)) >/dev/null
+  if [ "$(kip open --arg app:com.cosmonautical.jellify)" != ok ]; then restore; warn "Couldn't open Jellify. Update Kip, then run the add-ons again."; return 0; fi
+  sleep 4
+  if [ -z "$(wait_ui server_address_input)" ]; then
+    restore; ok "Jellify is already signed in (or showed something else; open it to check)"; return 0
+  fi
+  if fill server_address_input "$JF_URL" && sh_ input tap $(wait_ui connect_button) >/dev/null \
+     && fill username_input "$JF_USER" && fill password_input "$JF_PASS" && sh_ input tap $(wait_ui sign_in_button) >/dev/null; then
+    for i in $(seq 1 15); do sleep 2; [ -z "$(ui_xy server_authentication_screen)" ] && break; done
+    if [ -z "$(ui_xy server_authentication_screen)" ]; then ok "Jellify signed in to $JF_URL"
+    else warn "Jellify didn't accept that username or password. Check them and run the add-ons again."; fi
+  else warn "Jellify couldn't reach $JF_URL. Check the address (use the Tailscale name if you're away) and run the add-ons again."; fi
+  JF_PASS=""; restore
 }
 
 bold "Your details (press Enter to skip one that's already set)"
-WIFI_NAME=""; WIFI_PASS=""; TOKEN=""; TP_USER=""; TP_PASS=""; PLUGINS=""; ADDONS="${ADDONS:-}"
+WIFI_NAME=""; WIFI_PASS=""; TOKEN=""; TP_USER=""; TP_PASS=""; PLUGINS=""; ADDONS="${ADDONS:-}"; JF_URL=""; JF_USER=""; JF_PASS=""
 if [ -n "${SETUP_FD:-}" ]; then # from setup_gui.py, through a pipe
   IFS= read -r WIFI_NAME <&"$SETUP_FD"; IFS= read -r WIFI_PASS <&"$SETUP_FD"; IFS= read -r TOKEN <&"$SETUP_FD"
   IFS= read -r TP_USER <&"$SETUP_FD"; IFS= read -r TP_PASS <&"$SETUP_FD"
   IFS= read -r PLUGINS <&"$SETUP_FD" || true # such as signal=1,lights=0
   IFS= read -r ADDONS <&"$SETUP_FD" || true  # such as google,pocketcasts,jellify
+  IFS= read -r JF_URL <&"$SETUP_FD" || true; IFS= read -r JF_USER <&"$SETUP_FD" || true; IFS= read -r JF_PASS <&"$SETUP_FD" || true
   eval "exec $SETUP_FD<&-"
   ok "Received from the setup window"
 elif [ "${ADDONS_ONLY:-}" != 1 ]; then

@@ -49,12 +49,14 @@ class SetupProvider : ContentProvider() {
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
                     "ok"
                 }
-                "open" -> { // "google" (add a Google account) or "store:<package>" (an add-on's Play Store page)
+                "open" -> { // "google" (add a Google account), "store:<package>" (an add-on's Play Store page) or "app:<package>" (an add-on)
                     val intent = when {
                         arg == "google" -> Intent(android.provider.Settings.ACTION_ADD_ACCOUNT)
                             .putExtra(android.provider.Settings.EXTRA_ACCOUNT_TYPES, arrayOf("com.google"))
                         arg != null && arg.startsWith("store:") && arg.removePrefix("store:") in STORE_ADDONS ->
                             Intent(Intent.ACTION_VIEW, android.net.Uri.parse("market://details?id=" + arg.removePrefix("store:"))).setPackage("com.android.vending")
+                        arg != null && arg.startsWith("app:") && arg.removePrefix("app:") in ADDONS ->
+                            app.packageManager.getLaunchIntentForPackage(arg.removePrefix("app:"))
                         else -> null
                     }
                     if (intent == null) "unknown" else if (LauncherActivity.openFromSetup(intent)) "ok" else "kip not in front"
@@ -98,5 +100,7 @@ class SetupProvider : ContentProvider() {
     private companion object {
         /** Add-ons that come from the Play Store; setup may open only their pages. */
         val STORE_ADDONS = setOf(Media.POCKET_CASTS)
+        /** Add-ons setup may open, for example to sign them in. */
+        val ADDONS = setOf(Media.POCKET_CASTS, Media.JELLIFY, Media.AUDIOBOOKSHELF)
     }
 }
