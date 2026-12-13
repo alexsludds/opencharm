@@ -137,12 +137,14 @@ class Director {
             flash != null -> Face(flash!!.first, flash!!.second)
             alert != null -> Face(alert!!.first, short(alert!!.second, 34))
             updating != null -> Face(States.task, updating!!.second)
+            // While something plays, Kip's resting look is the headphones: they come off for a task and go back on after,
+            // even on the charger, offline or with a timer running.
+            musicPlaying -> Face(States.music, musicTitle?.let { short(it) } ?: "Now playing")
             conn == Conn.AUTH_NEEDED || conn == Conn.UNPAIRED -> Face(States.auth, if (conn == Conn.UNPAIRED) "Pair me in the Muse app" else "Sign in needed")
             conn == Conn.OFFLINE -> Face(States.offline, connDetail.ifBlank { "No signal" })
             timer != null -> Face(States.timer, timer!!.second)
             charging -> Face(States.charge, "Charging ${(battery * 100).toInt()}%")
             battery < .15 -> Face(States.battlow, "${(battery * 100).toInt()}% battery")
-            musicPlaying -> Face(States.music, musicTitle?.let { short(it) } ?: "Now playing")
             dnd -> Face(States.sleep, "Do not disturb")
             now - lastActivity > AMBIENT_AFTER_MS -> Face(States.ambient, null)
             else -> Face(States.idle, if (conn == Conn.CONNECTING) "Connecting…" else "Hi")
