@@ -12,8 +12,9 @@ Apache-2.0).
 
 ## Set up a watch
 
-Follow [docs/INSTALL.md](docs/INSTALL.md): turn on USB debugging on the watch, open the
-setup window on a Mac, fill in your Wi-Fi and Muse token, and pair in the Muse app.
+Follow [docs/INSTALL.md](docs/INSTALL.md): turn on USB debugging on the watch, open
+Kip Hub on a Mac, fill in your Wi-Fi and Muse token, and pair in the Muse app. Come back to
+Kip Hub any time, over the cable or Wi-Fi, to change settings, logins and add-ons.
 
 ## Layout
 
