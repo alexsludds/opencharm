@@ -15,6 +15,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -187,7 +188,7 @@ class LauncherActivity : Activity(), PluginUi {
     }
 
     /** The LOKMAT firmware opens its volume slider a second into a side-button hold: shut it as it appears. */
-    private val shutVolume = Runnable { @Suppress("DEPRECATION") sendBroadcast(Intent(Intent.ACTION_CLOSE_SYSTEM_DIALOGS)) }
+    private val shutVolume = Runnable { @Suppress("DEPRECATION") sendBroadcast(Intent(Intent.ACTION_CLOSE_SYSTEM_DIALOGS).addFlags(Intent.FLAG_RECEIVER_FOREGROUND)) }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val k = event.keyCode
@@ -197,7 +198,10 @@ class LauncherActivity : Activity(), PluginUi {
             KeyEvent.ACTION_UP -> heldKey.up(k)
             else -> HeldKey.Verdict.PASS
         }
+        if (event.repeatCount == 0) Log.i("Keys", "${event.action} ${KeyEvent.keyCodeToString(k)} flags=${event.flags} $verdict")
         if (verdict == HeldKey.Verdict.SWALLOW) return true
+        // The firmware's framework drops this button's release on the way to onKeyUp after a hold of a second or more.
+        if (k == KeyEvent.KEYCODE_F9 && event.action == KeyEvent.ACTION_UP) return onKeyUp(k, event)
         if (k == KeyEvent.KEYCODE_F9 && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
             main.removeCallbacks(shutVolume)
             for (ms in VOLUME_SLIDER_MS) main.postAtTime(shutVolume, event.eventTime + ms)
@@ -237,6 +241,7 @@ class LauncherActivity : Activity(), PluginUi {
         if (keyClaimed) return true
         quickPress?.let { q -> quickPress = null; main.removeCallbacks(keyHold); q(); return true }
         val held = SystemClock.uptimeMillis() - talkFrom
+        Log.i("Keys", "let go after $held ms, recording=${recorder != null}")
         releaseHold(keep = held >= MIN_TALK_MS)
         return true
     }
