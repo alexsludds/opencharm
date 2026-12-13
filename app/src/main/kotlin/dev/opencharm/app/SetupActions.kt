@@ -66,6 +66,11 @@ object SetupActions {
                 val (url, user, pass) = arg.split(":").map(::decode)
                 app.sources.signInBooks(url, user, pass)
             }
+            // Pocket Casts: "email:password", each base64. Kip keeps the account's tokens, not the password.
+            "pocketcasts" -> if (arg.isNullOrEmpty()) { app.sources.signOutPodcasts(); "ok" } else {
+                val (email, pass) = arg.split(":").map(::decode)
+                app.sources.signInPodcasts(email, pass)
+            }
             else -> "unknown method"
         }
     }
