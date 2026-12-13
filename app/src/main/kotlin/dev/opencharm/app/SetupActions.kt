@@ -45,7 +45,7 @@ object SetupActions {
             // ("@" came out as "2"). Base64 text to put on the clipboard; nothing clears it.
             "clip" -> {
                 val cm = app.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                cm.primaryClip = android.content.ClipData.newPlainText("", if (arg.isNullOrEmpty()) "" else decode(arg))
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("", if (arg.isNullOrEmpty()) "" else decode(arg)))
                 "ok"
             }
             else -> "unknown method"
