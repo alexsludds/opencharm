@@ -13,7 +13,7 @@ import android.graphics.drawable.Drawable
  * play or skip symbols. Each is drawn in a unit box scaled to the drawable's bounds.
  */
 class Glyph(private val kind: Kind, color: Int, private val seconds: Int = 30) : Drawable() {
-    enum class Kind { PLAY, PAUSE, PREV, NEXT, BACK, FORWARD, LEFT, QUEUE, CHECK, DOWN, SHUFFLE, SEARCH, MIC, GEAR, CHAPTERS }
+    enum class Kind { PLAY, PAUSE, PREV, NEXT, BACK, FORWARD, LEFT, QUEUE, CHECK, DOWN, RESTART, SHUFFLE, SEARCH, MIC, GEAR, CHAPTERS }
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; style = Paint.Style.FILL }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
@@ -41,6 +41,7 @@ class Glyph(private val kind: Kind, color: Int, private val seconds: Int = 30) :
             Kind.PREV -> { c.drawPath(path { moveTo(.78f, .24f); lineTo(.36f, .5f); lineTo(.78f, .76f); close() }, rounded(fill)); c.drawRoundRect(rect(.22f, .24f, .32f, .76f), r, r, fill) }
             Kind.NEXT -> { c.drawPath(path { moveTo(.22f, .24f); lineTo(.64f, .5f); lineTo(.22f, .76f); close() }, rounded(fill)); c.drawRoundRect(rect(.68f, .24f, .78f, .76f), r, r, fill) }
             Kind.BACK, Kind.FORWARD -> skip(c, kind == Kind.FORWARD)
+            Kind.RESTART -> skip(c, false, label = false)
             Kind.LEFT -> c.drawPath(path { moveTo(.6f, .25f); lineTo(.35f, .5f); lineTo(.6f, .75f) }, line)
             Kind.QUEUE -> { for (v in listOf(.3f, .5f, .7f)) line(c, .2f, v, .6f, v); c.drawPath(path { moveTo(.68f, .56f); lineTo(.86f, .7f); lineTo(.68f, .84f); close() }, fill) }
             Kind.CHAPTERS -> { for (v in listOf(.28f, .5f, .72f)) { c.drawCircle(x(.24f), y(v), .05f * k, fill); line(c, .38f, v, .8f, v) } }
@@ -63,12 +64,13 @@ class Glyph(private val kind: Kind, color: Int, private val seconds: Int = 30) :
     }
 
     /** A circular arrow with the seconds inside. */
-    private fun skip(c: Canvas, forward: Boolean) {
+    private fun skip(c: Canvas, forward: Boolean, label: Boolean = true) {
         c.save()
         if (!forward) c.scale(-1f, 1f, x(.5f), y(.5f))
         c.drawArc(rect(.12f, .12f, .88f, .88f), -60f, 290f, false, line)
         c.drawPath(path { moveTo(.42f, .02f); lineTo(.62f, .12f); lineTo(.42f, .24f); close() }, rounded(fill))
         c.restore()
+        if (!label) return
         text.textSize = .32f * k
         c.drawText("$seconds", x(.5f), y(.5f) - (text.ascent() + text.descent()) / 2, text)
     }

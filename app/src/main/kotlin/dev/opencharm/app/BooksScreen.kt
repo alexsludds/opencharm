@@ -55,7 +55,7 @@ class BooksScreen(activity: LauncherActivity, onClose: () -> Unit) : RoundScreen
             val started = s.currentMs > 5_000
             pills(
                 Triple(Glyph.Kind.PLAY, if (started) "Resume" else "Play") { playAndShow { sources.playBook(s) } },
-                *(if (started) arrayOf(Triple(Glyph.Kind.BACK, "Start over") { playAndShow { sources.playBook(s, 0) } }) else emptyArray()),
+                *(if (started) arrayOf(Triple(Glyph.Kind.RESTART, "Start over") { playAndShow { sources.playBook(s, 0) } }) else emptyArray()),
             )
             if (started) list.addView(text("${length(s.durationMs - s.currentMs)} left · ${(s.currentMs * 100 / s.durationMs.coerceAtLeast(1))}% read", 3.2, alpha = 140)
                 .apply { setPadding(0, u(.8), 0, u(1.5)) })

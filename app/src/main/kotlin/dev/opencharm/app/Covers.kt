@@ -60,7 +60,7 @@ class Covers(context: Context, private val fetch: (String) -> ByteArray?) {
     companion object {
         /** A calm colour for [title], the same every time. */
         fun tint(title: String): Int {
-            val h = ((title.hashCode() and 0x7fffffff) % 360).toFloat()
+            val h = (((title.hashCode().toLong() * 2654435761L) ushr 8) % 360).toFloat()
             return Color.HSVToColor(floatArrayOf(h, .45f, .42f))
         }
 
