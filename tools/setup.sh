@@ -76,7 +76,12 @@ addons() {
 # density, because these apps' screens can't be read through uiautomator (a WebView, and Jetpack Compose).
 tap_type() { sh_ input tap "$1" "$2" >/dev/null; sleep 1; type_secret "$3"; sh_ input keyevent 111 >/dev/null; sleep 1; } # 111: hide the keyboard
 # Types without the text showing in this Mac's process list: it goes through adb's stdin, base64-encoded.
-type_secret() { printf 'input text "$(echo %s | base64 -d | sed "s/ /%%s/g")"\n' "$(b64 "$1")" | command adb shell >/dev/null 2>&1; }
+# Pastes through Kip's clipboard (then clears it): typed keys lose or move Shift on this watch, so "@" became "2".
+# Falls back to typing on a Kip too old to paste.
+type_secret() {
+  if [ "$(kip clip --arg "$(b64 "$1")")" = ok ]; then sh_ input keyevent 279 >/dev/null; sleep 1; kip clip >/dev/null
+  else printf 'input text "$(echo %s | base64 -d | sed "s/ /%%s/g")"\n' "$(b64 "$1")" | command adb shell >/dev/null 2>&1; fi
+}
 focus_of() { sh_ dumpsys window | sed -n 's/.*mCurrentFocus=Window{[^ ]* [^ ]* \([^}]*\)}.*/\1/p' | head -1; }
 # Red, green, blue at x y of the screen, from a raw screencap (12-byte header, then RGBA rows).
 pixel() { command adb exec-out screencap 2>/dev/null | dd bs=1 skip=$((12 + ($2 * 466 + $1) * 4)) count=3 2>/dev/null | od -An -tu1 | tr -s ' ' | sed 's/^ //'; }
@@ -129,8 +134,7 @@ jellify_login() {
   }
   wait_ui() { local j xy; for j in $(seq 1 30); do xy="$(ui_xy "$1")"; [ -n "$xy" ] && { printf '%s' "$xy"; return 0; }; sleep 2; done; return 1; }
   # Types without the text showing in this Mac's process list: it goes through adb's stdin, base64-encoded.
-  type_in() { printf 'input text "$(echo %s | base64 -d | sed "s/ /%%s/g")"\n' "$(b64 "$1")" | command adb shell >/dev/null 2>&1; }
-  fill() { local xy; xy="$(wait_ui "$1")" || return 1; sh_ input tap $xy >/dev/null; sleep 1; type_in "$2"; sh_ input keyevent 111 >/dev/null; sleep 1; } # 111: hide the keyboard
+  fill() { local xy; xy="$(wait_ui "$1")" || return 1; sh_ input tap $xy >/dev/null; sleep 1; type_secret "$2"; sh_ input keyevent 111 >/dev/null; sleep 1; } # 111: hide the keyboard
   restore() { [ -z "$dens" ] || sh_ wm density "$dens" >/dev/null; sh_ input keyevent 3 >/dev/null; }
   sh_ input keyevent 224 >/dev/null
   [ -z "$dens" ] || sh_ wm density $((dens * 6 / 10)) >/dev/null

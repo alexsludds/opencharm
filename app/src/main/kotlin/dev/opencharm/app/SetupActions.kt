@@ -41,6 +41,13 @@ object SetupActions {
             " battery=${app.director.batteryPercent} charging=${app.director.isCharging} build=${app.updater.installedCode / 10} owner=${(app.getSystemService(Context.DEVICE_POLICY_SERVICE) as android.app.admin.DevicePolicyManager).isDeviceOwnerApp(app.packageName)}"
             "addons" -> "ok " + Addons.all.joinToString(",") { "${it.id}=${if (Addons.installed(app, it)) 1 else 0}" }
             "addon" -> Addons.byId(arg)?.let { Addons.install(app, it) } ?: "unknown add-on"
+            // Setup types sign-ins by pasting: the watch's key handling drops or moves Shift on typed keys
+            // ("@" came out as "2"). Base64 text to put on the clipboard; nothing clears it.
+            "clip" -> {
+                val cm = app.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.primaryClip = android.content.ClipData.newPlainText("", if (arg.isNullOrEmpty()) "" else decode(arg))
+                "ok"
+            }
             else -> "unknown method"
         }
     }
