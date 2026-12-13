@@ -128,7 +128,8 @@ class Director {
             approval != null -> Face(States.approve, short(approval!!))
             listening -> Face(if (micMuted) States.mute else States.listen, if (micMuted) "Mic off" else "Listening")
             speaking -> Face(States.speak, reply?.let(::short))
-            approveElsewhere -> Face(States.approve, "Approve in the Muse app")
+            // Not the approve pose: its yes/no card would look like a tap here could answer.
+            approveElsewhere -> Face(States.nudge, "Approve in the Muse app")
             tool != null -> Face(stateFor(tool!!.first), short(tool!!.second))
             thinking != null -> Face(States.think, short(thinking!!))
             reply != null -> Face(States.speak, short(reply!!))
