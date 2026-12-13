@@ -64,7 +64,7 @@ class MediaTiles(private val activity: LauncherActivity) : FrameLayout(activity)
         for (kind in Media.Kind.values()) {
             val pkg = app.media.player(kind) ?: continue
             val icon = try { context.packageManager.getApplicationIcon(pkg) } catch (_: Exception) { null }
-            tiles.add(Triple(kind.label, icon) { close(); app.media.open(kind) })
+            tiles.add(Triple(kind.label, icon) { close(); activity.showPlayer(pkg, kind.label) })
         }
         val grid = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
         if (tiles.isEmpty()) {

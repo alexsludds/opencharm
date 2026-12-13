@@ -64,6 +64,9 @@ class Media(private val context: Context, private val onPlaying: (Boolean, Strin
         val pos = c.playbackState?.position ?: return
         c.transportControls.seekTo(maxOf(0L, pos + seconds * 1000))
     }
+    /** The playing session of [pkg], if it has one. */
+    fun controllerFor(pkg: String): MediaController? = controllers.firstOrNull { it.packageName == pkg }
+
     /** Opens another app; the launcher sets this so kiosk mode lets the app through. */
     var opener: (android.content.Intent) -> Unit = { context.startActivity(it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
 
