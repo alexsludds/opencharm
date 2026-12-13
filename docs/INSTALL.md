@@ -35,17 +35,27 @@ remove that account again before step 2.
 On other watches, the usual way is Settings > About > tap **Build number** 7 times, then
 Settings > Developer options > **USB debugging**.
 
-## 2. Open the setup window
+## 2. Open Kip Hub
 
 Press the watch firmly onto the cradle and plug the cradle **straight into the Mac**, not
-through a hub. Then paste this into Terminal:
+through a hub. Then paste this into Terminal once, to add **Kip Hub** to your Applications:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/alexsludds/opencharm/main/tools/setup_gui.py | python3 -
+curl -fsSL https://raw.githubusercontent.com/alexsludds/opencharm/main/tools/install_hub.sh | bash
 ```
 
-A page opens in your browser. Pick your Wi-Fi from the networks the watch can see, paste the
-Wi-Fi password and Muse SDK token, and press **Set up the watch**. What you type goes straight
+Open Kip Hub from Launchpad or Spotlight (drag it to the Dock to keep it handy). Each time it
+opens it fetches the newest version and shows a page in your browser. To run it without
+installing, use `curl -fsSL https://raw.githubusercontent.com/alexsludds/opencharm/main/tools/setup_gui.py | python3 -`.
+
+The hub isn't only for setup: open it any time to see the watch's battery, build and
+connection, and to change Wi-Fi, the Muse token, plugins, logins and add-ons with **Save
+changes**. After the first wired setup it also works over Wi-Fi when the watch is on the same
+network (or on Tailscale). Steps that need the cable are marked **Needs the cable**: the full
+setup and signing Jellify in.
+
+The first time, the page shows the Wi-Fi networks the watch can see. Pick your Wi-Fi from the networks the watch can see, paste the
+Wi-Fi password and Muse SDK token, and press **Full setup**. What you type goes straight
 to the watch over USB; it isn't saved or sent anywhere else. Networks that also ask for a
 username aren't supported: join those on the watch.
 
@@ -132,8 +142,9 @@ Play Store apps), **Pocket Casts** for podcasts, **Audiobookshelf** for audioboo
 releases. Setup opens Google sign-in and Pocket Casts' Play Store page on the watch, and
 waits while you sign in and tap Install there.
 
-To add more later, open the setup window again with the watch on its cradle, tick the
-add-ons and press **Install add-ons only**. Apps already on the watch show as installed.
+To add more later, open Kip Hub, tick the add-ons and press **Install add-ons only**. Over
+Wi-Fi, Kip downloads Audiobookshelf and Jellify itself and opens Pocket Casts' store page; the
+Google account and Jellify sign-in need the cable. Apps already on the watch show as installed.
 
 Then swipe up on Kip and open **Listening**. Open each app from there and sign in to your
 server by its Tailscale name (for example `http://nas:8096`), and pair earbuds under

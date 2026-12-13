@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A small setup window for the opencharm watch.
+"""Kip Hub: set up the opencharm watch, and come back any time to change its settings, logins, plugins and add-ons.
 
     curl -fsSL https://raw.githubusercontent.com/alexsludds/opencharm/main/tools/setup_gui.py | python3 -
 
@@ -7,11 +7,17 @@ Opens a page in your browser where you pick a Wi-Fi network the watch can see an
 your Muse SDK token, then runs tools/setup.sh and shows its progress. The page is served only to this
 computer, behind a one-time address. What you type is handed to setup.sh through a pipe and on to the
 watch over USB: it is never saved, logged or sent anywhere else. Python standard library only.
+
+After the first wired setup the hub also works over Wi-Fi: Kip gives it a key over USB, saved in
+~/.opencharm/hub.json (readable only by you), and the hub then talks to Kip on port 8788 of the watch.
+Actions that need the cable (first setup, Jellify sign-in) are marked and only run while it's connected.
 """
 import html, json, os, re, secrets, shutil, subprocess, sys, tempfile, threading, time, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 RAW = "https://raw.githubusercontent.com/alexsludds/opencharm/main/tools/setup.sh"
+CONFIG = os.path.expanduser("~/.opencharm/hub.json")
+PORT = 8788
 KEY = secrets.token_urlsafe(24)
 FIELDS = ("wifi", "wifi_password", "token", "tplink_user", "tplink_password", "plugins", "addons", "jf_url", "jf_user", "jf_password")
 # id, name, what it does, what is left to do by hand after setup. Ids match PluginHost in Plugins.kt.
@@ -40,6 +46,126 @@ def adb(command, timeout=20):
         return subprocess.run([exe, "shell", command], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=timeout).stdout
     except (OSError, subprocess.SubprocessError):
         return ""
+
+
+def adb_present():
+    exe = shutil.which("adb") or "/opt/homebrew/bin/adb"
+    try:
+        return subprocess.run([exe, "get-state"], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=5).stdout.strip() == "device"
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def adb_stdin(command, timeout=30):
+    """Runs a shell command on the watch, passed on stdin so its text never shows in this Mac's process list."""
+    exe = shutil.which("adb") or "/opt/homebrew/bin/adb"
+    try:
+        return subprocess.run([exe, "shell"], input=command + "\n", capture_output=True, text=True, timeout=timeout).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def load_config():
+    try:
+        with open(CONFIG) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def save_config(c):
+    os.makedirs(os.path.dirname(CONFIG), mode=0o700, exist_ok=True)
+    fd = os.open(CONFIG, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        json.dump(c, f)
+
+
+def b64(text):
+    import base64
+    return base64.b64encode(text.encode()).decode()
+
+
+def provider(method, arg=None):
+    line = "content call --uri content://dev.opencharm.setup --method %s" % method + (" --arg %s" % arg if arg else "")
+    m = re.search(r"result=(.*)}\]", adb_stdin(line))
+    return m.group(1) if m else ""
+
+
+def remember_watch():
+    """Wired: get Kip's hub key and the watch's Wi-Fi address, for when the cable is off."""
+    key = provider("hubkey")
+    if not re.fullmatch(r"[A-Za-z0-9_=-]{20,}", key or ""):
+        return
+    ip = re.search(r"inet (\d+\.\d+\.\d+\.\d+)", adb("ip -4 addr show wlan0"))
+    c = load_config()
+    c["key"] = key
+    if ip:
+        c["host"] = ip.group(1)
+    save_config(c)
+
+
+def wifi_call(method, arg=None, host=None, timeout=8):
+    c = load_config()
+    host = host or c.get("host")
+    if not host or not c.get("key"):
+        return ""
+    req = urllib.request.Request("http://%s:%d/call/%s" % (host, PORT, method), data=(arg or "").encode(), method="POST",
+                                 headers={"X-Kip-Key": c["key"]})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.read().decode()
+    except Exception:
+        return ""
+
+
+def link():
+    """("usb", None), ("wifi", host) or (None, None)."""
+    if adb_present():
+        return "usb", None
+    c = load_config()
+    if c.get("host") and wifi_call("status", timeout=3).startswith("ok"):
+        return "wifi", c["host"]
+    return None, None
+
+
+def kip(method, arg=None):
+    """A setup action on Kip, over USB if connected, otherwise over Wi-Fi."""
+    how, _ = link()
+    if how == "usb":
+        return provider(method, arg)
+    if how == "wifi":
+        return wifi_call(method, arg, timeout=30)
+    return "not connected"
+
+
+def parse_kv(text):
+    return dict(p.split("=", 1) for p in text.split()[1:] if "=" in p) if text.startswith("ok") else {}
+
+
+def hub_status():
+    how, host = link()
+    if how == "usb":
+        threading.Thread(target=remember_watch, daemon=True).start()
+    st = parse_kv(kip("status")) if how else {}
+    adds = {k: v == "1" for k, v in (p.split("=") for p in kip("addons")[3:].split(",") if "=" in p)} if how else {}
+    return {"link": how, "host": host, "status": st, "addons": adds, "remembered": bool(load_config().get("key"))}
+
+
+def save_settings(v):
+    """Applies what was filled in, over USB or Wi-Fi. Returns lines for the log."""
+    out = []
+    if v.get("wifi"):
+        out.append("Wi-Fi: " + kip("wifi", b64(v["wifi"]) + ":" + b64(v.get("wifi_password", ""))))
+    if v.get("token"):
+        out.append("Muse token: " + kip("token", b64(v["token"].strip())))
+    if v.get("tplink_user"):
+        out.append("TP-Link login: " + kip("tplink", b64(v["tplink_user"]) + ":" + b64(v.get("tplink_password", ""))))
+    if v.get("plugins"):
+        out.append("Plugins: " + kip("plugins", v["plugins"]).split(" ")[0])
+    for a in [x for x in v.get("addons", "").split(",") if x in ("jellify", "audiobookshelf", "pocketcasts")]:
+        out.append(a + ": " + kip("addon", a))
+    v.clear()
+    return "\n".join(out) or "Nothing to change."
 
 
 def parse_scan(text):
@@ -73,7 +199,7 @@ def installed_addons():
 
 
 def networks():
-    if "1" not in adb("getprop sys.boot_completed"):
+    if not adb_present() or "1" not in adb("getprop sys.boot_completed"):
         return {"watch": False, "networks": [], "plugins": {}, "addons": [], "kip": False}
     plugins = parse_plugins(adb("content call --uri content://dev.opencharm.setup --method plugins"))
     addons = installed_addons()
@@ -125,7 +251,7 @@ def run_setup(values, addons_only=False):
 
 
 PAGE = """<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>Set up Kip</title><style>
+<title>Kip Hub</title><style>
 :root{color-scheme:light dark;--bg:#faf7f2;--card:#fff;--ink:#2a2520;--soft:#756c62;--line:#e2dad0;--go:#b9581a;--on:#fff}
 @media(prefers-color-scheme:dark){:root{--bg:#171411;--card:#221e1a;--ink:#f3ece4;--soft:#a89d91;--line:#3a332c;--go:#f09a55;--on:#1c120a}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,system-ui,sans-serif}
@@ -138,7 +264,10 @@ button{font:inherit;cursor:pointer}.pw{position:relative}.pw input{padding-right
 .pl{display:flex;gap:12px;align-items:flex-start;font-weight:400;margin:0;padding:9px 0;border-bottom:1px solid var(--line);cursor:pointer}.pl input{width:18px;height:18px;margin:3px 0 0;accent-color:var(--go);flex:none}.pl b{font-weight:600}.pl small{margin:0}
 #tplink{padding:10px 0 14px 30px;border-bottom:1px solid var(--line)}#todo ul{margin:6px 0 0;padding-left:20px}#todo li{margin:4px 0}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.55 ui-monospace,Menlo,monospace;margin:12px 0 0}:focus-visible{outline:2px solid var(--go);outline-offset:2px}
-</style><main><h1>Set up Kip</h1><p>Keep the watch on its cradle. Everything goes straight to it over USB and isn't saved on this computer.</p>
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 22px;margin-bottom:16px}.card b{font-weight:650}.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;background:#999}.dot.usb,.dot.wifi{background:#3a9a4a}
+.tag{display:inline-block;font-size:12px;font-weight:600;color:var(--soft);border:1px solid var(--line);border-radius:6px;padding:0 6px;margin-left:6px;vertical-align:1px}.facts{color:var(--soft);font-size:14px;margin-top:4px}
+</style><main><h1>Kip Hub</h1><p>Set up the watch, or come back any time to change its settings, logins and add-ons. What you type goes straight to the watch and isn't saved on this computer.</p>
+<section class="card" aria-live="polite"><div><span class="dot" id="ldot"></span><b id="lname">Looking for the watch…</b></div><div class="facts" id="facts"></div></section>
 <form id="f" autocomplete="off"><label for="wifi">Wi-Fi network</label><select id="wifi"><option value="">Looking for networks…</option></select>
 <button type="button" class="link" id="again">Look again</button>
 <div id="other" hidden><label for="name">Network name</label><input id="name" autocapitalize="off" spellcheck="false"></div>
@@ -148,10 +277,12 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.55 ui-monospace,Menl
 <div id="tplink" hidden><label for="tplink_user">TP-Link ID email (optional)</label><input id="tplink_user" autocomplete="off" autocapitalize="off" spellcheck="false">
 <label for="tplink_password">TP-Link ID password (optional)</label><input id="tplink_password" type="password" autocomplete="off"><small>This is the email and password you use to sign in to the Kasa app on your phone (or the Tapo app, which uses the same TP-Link ID). To see which email it is, open Kasa and tap Me. If you've forgotten the password, sign out of Kasa and tap Forgot Password on its sign-in screen. You only need this to control the lights away from home; on home Wi-Fi they work without it.</small></div>
 <fieldset><legend>Add-ons</legend><div id="addons"></div>
-<div id="jf" hidden><label for="jf_url">Jellyfin server address</label><input id="jf_url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="http://nas:8096">
+<div id="jf" hidden><label for="jf_url">Jellyfin server address <span class="tag">Needs the cable</span></label><input id="jf_url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="http://nas:8096">
 <label for="jf_user">Jellyfin username</label><input id="jf_user" autocomplete="off" autocapitalize="off" spellcheck="false">
 <label for="jf_password">Jellyfin password</label><input id="jf_password" type="password" autocomplete="off"><small>Setup signs Jellify in for you, so you never use its sign-in screen on the watch. Use the address the watch can reach: your NAS's Tailscale name works at home and away.</small></div><small>You can add these any time later: open this window again and press Install add-ons.</small></fieldset>
-<button class="go" id="go">Set up the watch</button><button type="button" class="go alt" id="addonly" hidden>Install add-ons only</button></form>
+<button type="button" class="go" id="save">Save changes</button><small id="savehint">Sends only what you filled in. Works over the cable or Wi-Fi.</small>
+<button type="button" class="go alt" id="addonly" hidden>Install add-ons only</button>
+<button class="go alt" id="go">Full setup <span class="tag">Needs the cable</span></button><small>For a new or reset watch: installs Kip, makes it the device owner, and pairs Muse.</small></form>
 <section id="out" hidden><strong id="status" role="status">Setting up…</strong><div id="todo" hidden><p></p><strong>Still to do for your plugins</strong><ul></ul></div><pre id="log"></pre><button class="go" id="back" hidden>Back</button></section>
 <script>
 const P=__PLUGINS__,$=i=>document.getElementById(i),K="__KEY__",api=(p,o)=>fetch("/"+K+"/"+p,o).then(r=>r.json());
@@ -180,6 +311,7 @@ for(const i of document.querySelectorAll("input[type=password]")){const w=docume
  b.onclick=()=>set(i.type==="password");set(false);w.append(i,b)}
 $("wifi").onchange=pick;$("again").onclick=look;
 $("addonly").onclick=async()=>{if(!chosen().length){alert("Choose an add-on first.");return}
+ if(linkNow==="wifi"){$("save").click();return}
  const b={addons:chosen().join(","),addons_only:true,jf_url:$("jf_url").value.trim(),jf_user:$("jf_user").value,jf_password:$("jf_password").value};
  try{await api("start",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)})}catch(e){alert("The setup window lost its connection. Open it again.");return}
  $("f").hidden=true;$("out").hidden=false;$("back").hidden=true;$("status").textContent="Installing add-ons…";poll()};
@@ -196,7 +328,24 @@ async function poll(){let r;try{r=await api("progress")}catch(e){$("status").tex
  $("status").textContent=r.state==="done"?"Finished":"Setup stopped. The last lines say why.";$("back").hidden=r.state==="done";
  const todo=P.filter(p=>box(p[0]).checked&&p[3]);$("todo").hidden=r.state!=="done"||!todo.length;$("todo").querySelector("ul").replaceChildren(...todo.map(p=>{const l=document.createElement("li");l.textContent=p[1]+": "+p[3];return l}));
  if(r.state==="done")for(const k of["wifi_password","token","tplink_password","jf_password"])$(k).value=""}
-$("back").onclick=()=>{$("out").hidden=true;$("f").hidden=false};look();
+$("back").onclick=()=>{$("out").hidden=true;$("f").hidden=false};
+let linkNow=null;
+async function hub(){let r;try{r=await api("hub")}catch(e){$("lname").textContent="The hub was closed. Open it again.";return}
+ const st=r.status||{};linkNow=r.link;$("ldot").className="dot "+(r.link||"");
+ $("lname").textContent=r.link==="usb"?"Connected by cable":r.link==="wifi"?"Connected over Wi-Fi ("+r.host+")":r.remembered?"Watch not found. Is it on and on Wi-Fi?":"Watch not found. Put it on the cradle for the first setup.";
+ $("facts").textContent=r.link?["Battery "+(st.battery||"?")+"%"+(st.charging==="true"?", charging":""),"build "+(st.build||"?"),"Muse "+(st.muse||"?").toLowerCase(),st.wifi==="true"?"on Wi-Fi":"no Wi-Fi"].join(" · "):"";
+ const usb=r.link==="usb";$("go").disabled=!usb;for(const k of["jf_url","jf_user","jf_password"])$(k).disabled=!usb;$("save").disabled=!r.link;
+ $("addonly").hidden=!r.link;
+ for(const[id]of A){if(id==="google")continue;const have=!!(r.addons||{})[id];if(have){abox(id).disabled=true;abox(id).checked=true;$("al_"+id).classList.add("done");$("al_"+id).querySelector("small").textContent="Already on the watch"}}
+ if(!usb){abox("google").disabled=true;$("al_google").querySelector("small").textContent="Needs the cable"}
+ setTimeout(hub,6000)}
+$("save").onclick=async()=>{const b={wifi:$("wifi").value==="\\u0000"?$("name").value:$("wifi").value};
+ for(const k of["wifi_password","token","tplink_user","tplink_password"])b[k]=$(k).value;
+ b.plugins=P.map(([id])=>id+"="+(box(id).checked?1:0)).join(",");if(!box("lights").checked)b.tplink_user=b.tplink_password="";
+ b.addons=chosen().filter(a=>a!=="google").join(",");
+ $("save").disabled=true;let r;try{r=await api("save",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)})}catch(e){r={log:"The hub lost its connection."}}
+ $("save").disabled=false;alert(r.log);for(const k of["wifi_password","token","tplink_password"])$(k).value=""};
+look();hub();
 </script></main></html>"""
 
 
@@ -229,6 +378,8 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(PAGE.replace("__KEY__", html.escape(KEY)).replace("__PLUGINS__", json.dumps(PLUGINS)).replace("__ADDONS__", json.dumps(ADDONS)), "text/html")
         elif r == "networks":
             self.reply(json.dumps(networks()))
+        elif r == "hub":
+            self.reply(json.dumps(hub_status()))
         elif r == "progress":
             with lock:
                 self.reply(json.dumps(run))
@@ -236,7 +387,17 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(404)
 
     def do_POST(self):
-        if self.route() != "start":
+        r = self.route()
+        if r == "save":
+            try:
+                given = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 65536)))
+                values = {k: str(given.get(k, "")).replace("\r", "").replace("\n", "") for k in FIELDS}
+            except (ValueError, AttributeError):
+                self.send_error(400)
+                return
+            self.reply(json.dumps({"log": save_settings(values)}))
+            return
+        if r != "start":
             return
         try:
             given = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 65536)))
