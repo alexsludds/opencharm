@@ -88,6 +88,8 @@ class Director {
     @Synchronized fun approvalAnswered() { approval = null; thinking = "Okay"; recompute() }
     @Synchronized fun setAlarm(label: String?) { alarm = label; touch(); recompute() }
     @Synchronized fun setTimer(progress: Double?, label: String) { timer = progress?.let { it to label }; recompute() }
+    val batteryPercent: Int @Synchronized get() = (battery * 100).toInt()
+    val isCharging: Boolean @Synchronized get() = charging
     @Synchronized fun setBattery(level: Double, plugged: Boolean) { battery = level; charging = plugged; recompute() }
     @Synchronized fun setMicMuted(m: Boolean) { micMuted = m; recompute() }
     @Synchronized fun setDnd(on: Boolean) { dnd = on; recompute() }

@@ -174,6 +174,18 @@ class Updater(private val app: CharmApp) {
         /** Release build N installs as versionCode N*10 (build 1 predates that and is 1). */
         fun codeOf(build: Int) = if (build <= 1) build else build * 10
 
+    /** Installs another app (an add-on) silently as device owner. */
+    fun installOther(app: Context, apk: File, pkg: String) {
+        val pi = app.packageManager.packageInstaller
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply { setAppPackageName(pkg) }
+        val id = pi.createSession(params)
+        pi.openSession(id).use { s ->
+            s.openWrite("addon.apk", 0, apk.length()).use { out -> apk.inputStream().use { it.copyTo(out) }; s.fsync(out) }
+            val cb = PendingIntent.getBroadcast(app, id, Intent(app, InstallResult::class.java), PendingIntent.FLAG_UPDATE_CURRENT)
+            s.commit(cb.intentSender)
+        }
+    }
+
     /** PackageInstaller session. Device owner: no prompt. Otherwise [InstallResult] shows Android's prompt. */
     fun install(app: Context, apk: File) {
         Telemetry.event("install", apk.name, flush = true)

@@ -54,6 +54,7 @@ class CharmApp : Application() {
             sayOnWatch = { text -> if (!settings.quiet) voice.speak(text) })
         media = Media(this) { playing, title -> Telemetry.on("music", playing); director.setMusic(playing && plugins.isOn("listening"), title) }
         media.start()
+        Hub.start(this)
         scope.launch {
             provider.events.collect {
                 if (it is AgentEvent.Connection) Telemetry.conn = it.state.name
