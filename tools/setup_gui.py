@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 RAW = "https://raw.githubusercontent.com/alexsludds/opencharm/main/tools/setup.sh"
 KEY = secrets.token_urlsafe(24)
-FIELDS = ("wifi", "wifi_password", "token", "tplink_user", "tplink_password", "plugins", "addons")
+FIELDS = ("wifi", "wifi_password", "token", "tplink_user", "tplink_password", "plugins", "addons", "jf_url", "jf_user", "jf_password")
 # id, name, what it does, what is left to do by hand after setup. Ids match PluginHost in Plugins.kt.
 PLUGINS = (
     ("signal", "Signal", "Message alerts, read aloud, dictated replies", "Install Signal on the watch and link it: on your phone, Signal > Settings > Linked devices."),
@@ -147,7 +147,10 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.55 ui-monospace,Menl
 <fieldset><legend>Plugins</legend><div id="plugins"></div><small>You can change these later on the watch: swipe up &gt; Plugins.</small></fieldset>
 <div id="tplink" hidden><label for="tplink_user">TP-Link ID email (optional)</label><input id="tplink_user" autocomplete="off" autocapitalize="off" spellcheck="false">
 <label for="tplink_password">TP-Link ID password (optional)</label><input id="tplink_password" type="password" autocomplete="off"><small>This is the email and password you use to sign in to the Kasa app on your phone (or the Tapo app, which uses the same TP-Link ID). To see which email it is, open Kasa and tap Me. If you've forgotten the password, sign out of Kasa and tap Forgot Password on its sign-in screen. You only need this to control the lights away from home; on home Wi-Fi they work without it.</small></div>
-<fieldset><legend>Add-ons</legend><div id="addons"></div><small>You can add these any time later: open this window again and press Install add-ons.</small></fieldset>
+<fieldset><legend>Add-ons</legend><div id="addons"></div>
+<div id="jf" hidden><label for="jf_url">Jellyfin server address</label><input id="jf_url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="http://nas:8096">
+<label for="jf_user">Jellyfin username</label><input id="jf_user" autocomplete="off" autocapitalize="off" spellcheck="false">
+<label for="jf_password">Jellyfin password</label><input id="jf_password" type="password" autocomplete="off"><small>Setup signs Jellify in for you, so you never use its sign-in screen on the watch. Use the address the watch can reach: your NAS's Tailscale name works at home and away.</small></div><small>You can add these any time later: open this window again and press Install add-ons.</small></fieldset>
 <button class="go" id="go">Set up the watch</button><button type="button" class="go alt" id="addonly" hidden>Install add-ons only</button></form>
 <section id="out" hidden><strong id="status" role="status">Setting up…</strong><div id="todo" hidden><p></p><strong>Still to do for your plugins</strong><ul></ul></div><pre id="log"></pre><button class="go" id="back" hidden>Back</button></section>
 <script>
@@ -155,7 +158,9 @@ const P=__PLUGINS__,$=i=>document.getElementById(i),K="__KEY__",api=(p,o)=>fetch
 const A=__ADDONS__,abox=id=>$("a_"+id);const box=id=>$("p_"+id);let touched=false;
 for(const[id,name,what]of A){const l=document.createElement("label"),c=document.createElement("input"),s=document.createElement("span"),b=document.createElement("b"),t=document.createElement("small");
  l.className="pl";l.id="al_"+id;c.type="checkbox";c.id="a_"+id;b.textContent=name;t.textContent=what;s.append(b,t);l.append(c,s);$("addons").append(l)}
-const chosen=()=>A.map(a=>a[0]).filter(id=>abox(id).checked&&!abox(id).disabled);
+const chosen=()=>{const c=A.map(a=>a[0]).filter(id=>abox(id).checked&&!abox(id).disabled);if($("jf_url").value.trim()&&!c.includes("jellify"))c.push("jellify");return c};
+function jf(){$("jf").hidden=!abox("jellify").checked}
+$("al_jellify").after($("jf"));abox("jellify").addEventListener("change",jf);
 abox("pocketcasts").addEventListener("change",()=>{if(abox("pocketcasts").checked&&!abox("google").disabled)abox("google").checked=true});
 for(const[id,name,what]of P){const l=document.createElement("label"),c=document.createElement("input"),s=document.createElement("span"),b=document.createElement("b"),t=document.createElement("small");
  l.className="pl";c.type="checkbox";c.id="p_"+id;c.checked=true;c.onchange=()=>{touched=true;lights()};b.textContent=name;t.textContent=what;s.append(b,t);l.append(c,s);$("plugins").append(l);if(id==="lights")$("plugins").append($("tplink"))}
@@ -164,7 +169,7 @@ async function look(){const s=$("wifi");s.replaceChildren(new Option("Looking fo
  let r={watch:false,networks:[]};try{r=await api("networks")}catch(e){}$("again").disabled=false;
  if(!touched)for(const[id]of P)if(id in(r.plugins||{}))box(id).checked=r.plugins[id];lights();
  for(const[id]of A){const have=(r.addons||[]).includes(id);abox(id).disabled=have;if(have)abox(id).checked=true;$("al_"+id).classList.toggle("done",have);if(have)$("al_"+id).querySelector("small").textContent="Already on the watch"}
- $("addonly").hidden=!r.kip;
+ $("addonly").hidden=!r.kip;jf();
  s.replaceChildren(new Option(r.watch?"Choose a network":"Watch not found. Check the cradle","") );
  for(const n of r.networks){const o=new Option(n.name+(n.supported?(n.secure?"":" (open)"):" (needs a username, join on the watch)"),n.name);o.disabled=!n.supported;s.add(o)}
  s.add(new Option("Other network…","\\u0000"));pick()}
@@ -175,12 +180,12 @@ for(const i of document.querySelectorAll("input[type=password]")){const w=docume
  b.onclick=()=>set(i.type==="password");set(false);w.append(i,b)}
 $("wifi").onchange=pick;$("again").onclick=look;
 $("addonly").onclick=async()=>{if(!chosen().length){alert("Choose an add-on first.");return}
- const b={addons:chosen().join(","),addons_only:true};
+ const b={addons:chosen().join(","),addons_only:true,jf_url:$("jf_url").value.trim(),jf_user:$("jf_user").value,jf_password:$("jf_password").value};
  try{await api("start",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)})}catch(e){alert("The setup window lost its connection. Open it again.");return}
  $("f").hidden=true;$("out").hidden=false;$("back").hidden=true;$("status").textContent="Installing add-ons…";poll()};
 $("f").onsubmit=async e=>{e.preventDefault();const b={wifi:$("wifi").value==="\\u0000"?$("name").value:$("wifi").value};
  for(const k of["wifi_password","token","tplink_user","tplink_password"])b[k]=$(k).value;
- b.plugins=P.map(([id])=>id+"="+(box(id).checked?1:0)).join(",");b.addons=chosen().join(",");if(!box("lights").checked)b.tplink_user=b.tplink_password="";
+ b.plugins=P.map(([id])=>id+"="+(box(id).checked?1:0)).join(",");b.addons=chosen().join(",");b.jf_url=$("jf_url").value.trim();b.jf_user=$("jf_user").value;b.jf_password=$("jf_password").value;if(!box("lights").checked)b.tplink_user=b.tplink_password="";
  if(!b.wifi&&!confirm("No Wi-Fi network chosen. Continue without one?"))return;
  $("go").disabled=true;try{await api("start",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)})}catch(e){$("go").disabled=false;alert("The setup window lost its connection. Open it again.");return}
  $("go").disabled=false;$("f").hidden=true;$("out").hidden=false;$("back").hidden=true;$("status").textContent="Setting up…";poll()};
@@ -190,7 +195,7 @@ async function poll(){let r;try{r=await api("progress")}catch(e){$("status").tex
  if(/Tap Install on the watch/.test(r.log)&&!/Pocket Casts installed/.test(r.log))$("status").textContent="Now tap Install on the watch";return setTimeout(poll,1000)}
  $("status").textContent=r.state==="done"?"Finished":"Setup stopped. The last lines say why.";$("back").hidden=r.state==="done";
  const todo=P.filter(p=>box(p[0]).checked&&p[3]);$("todo").hidden=r.state!=="done"||!todo.length;$("todo").querySelector("ul").replaceChildren(...todo.map(p=>{const l=document.createElement("li");l.textContent=p[1]+": "+p[3];return l}));
- if(r.state==="done")for(const k of["wifi_password","token","tplink_password"])$(k).value=""}
+ if(r.state==="done")for(const k of["wifi_password","token","tplink_password","jf_password"])$(k).value=""}
 $("back").onclick=()=>{$("out").hidden=true;$("f").hidden=false};look();
 </script></main></html>"""
 
