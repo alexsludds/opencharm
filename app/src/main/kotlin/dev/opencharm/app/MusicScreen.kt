@@ -27,28 +27,27 @@ class MusicScreen(activity: LauncherActivity, onClose: () -> Unit) : RoundScreen
             note("Sign Kip in to your Jellyfin server in Kip Hub on your Mac: fill in Music under Add-ons, then Save changes.")
             openAppRow(Media.Kind.MUSIC); return
         }
-        pills(Triple(Glyph.Kind.SHUFFLE, "Shuffle") { load({ j.mix() }) { player.play(it) } },
-            Triple(Glyph.Kind.SEARCH, "Search") { open { search() } })
-        val recent = section(); val lists = section(); val albums = section()
-        loadInto(recent, { j.recentAlbums() }) { items ->
-            if (items.isEmpty()) return@loadInto
-            recent.addView(caption("New").apply { setPadding(0, u(3.5), 0, u(1.0)) })
-            grid(items.take(6).map(::tile), recent)
-        }
-        loadInto(lists, { j.playlists() }) { items ->
-            if (items.isEmpty()) return@loadInto
-            lists.addView(caption("Playlists").apply { setPadding(0, u(3.5), 0, u(1.0)) })
-            grid(items.map(::tile), lists)
-        }
-        loadInto(albums, { j.albums() }) { items ->
-            albums.addView(caption("Albums").apply { setPadding(0, u(3.5), 0, u(1.0)) })
-            albumGrid(albums, items)
-            albums.addView(View(context), LinearLayout.LayoutParams(1, u(3.0)))
-            list.post { pills(Triple(Glyph.Kind.QUEUE, "Artists") { open { artists() } }, accent = Color.argb(36, 255, 255, 255)) }
-        }
+        menu(
+            Triple(Glyph.Kind.SHUFFLE, "Shuffle") { load({ j.mix() }) { player.play(it) } },
+            Triple(Glyph.Kind.SEARCH, "Search") { open { search() } },
+            Triple(Glyph.Kind.SPARK, "New") { open { covers("New") { j.recentAlbums() } } },
+            Triple(Glyph.Kind.QUEUE, "Playlists") { open { covers("Playlists") { j.playlists() } } },
+            Triple(Glyph.Kind.DISC, "Albums") { open { albums() } },
+            Triple(Glyph.Kind.PERSON, "Artists") { open { covers("Artists") { j.artists() } } },
+        )
     }
 
-    private fun section() = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; gravity = android.view.Gravity.CENTER_HORIZONTAL }.also { list.addView(it) }
+    /** A page of covers from the server. */
+    private fun covers(title: String, get: () -> List<Entry>) {
+        header(title)
+        loadInto(get = get) { items -> if (items.isEmpty()) note("Nothing here yet.") else grid(items.map(::tile)) }
+    }
+
+    private fun albums() {
+        header("Albums")
+        val j = sources.jellyfin ?: return
+        loadInto(get = { j.albums() }) { items -> albumGrid(list, items) }
+    }
 
     private fun tile(e: Entry) = Tile(e.image, e.title) { open { inside(e) } }
 
@@ -72,12 +71,6 @@ class MusicScreen(activity: LauncherActivity, onClose: () -> Unit) : RoundScreen
             }
         }
         into.addView(more)
-    }
-
-    private fun artists() {
-        header("Artists")
-        val j = sources.jellyfin ?: return
-        loadInto(get = { j.artists() }) { items -> items.forEach { e -> card(e.title, image = e.image, art = true) { open { inside(e) } } } }
     }
 
     /** An album, artist or playlist: its cover, Play and Shuffle, then its songs. */

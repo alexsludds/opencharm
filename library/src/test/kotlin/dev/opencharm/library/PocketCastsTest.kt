@@ -43,7 +43,7 @@ class PocketCastsTest {
             "/user/podcast/list" to { _, _ -> 200 to """{"podcasts":[{"uuid":"P1"},{"uuid":"P2","title":"Another","author":"Z"}]}""" },
             "/mobile/podcast/full/P1" to { _, _ -> 200 to feed },
         ))
-        assertEquals(listOf(PocketCasts.Show("P2", "Another", "Z"), PocketCasts.Show("P1", "The Show", "Host")), PocketCasts(f, login).shows())
+        assertEquals(listOf(PocketCasts.Show("P1", "The Show", "Host"), PocketCasts.Show("P2", "Another", "Z")), PocketCasts(f, login).shows())
     }
 
     @Test fun episodesNewestFirstWithYourPlace() {
@@ -79,5 +79,25 @@ class PocketCastsTest {
         val b = f.calls.single().third!!
         assertTrue(b.contains("\"uuid\":\"E2\"")); assertTrue(b.contains("\"podcast\":\"P1\""))
         assertTrue(b.contains("\"position\":601")); assertTrue(b.contains("\"status\":2"))
+    }
+
+    private fun ordered(gridOrder: Int?): List<String> {
+        val list = """{"podcasts":[
+            {"uuid":"A","title":"The Zebra Show","sortPosition":2,"dateAdded":"2024-01-01T00:00:00Z","lastEpisodePublished":"2026-12-01T00:00:00Z"},
+            {"uuid":"B","title":"Ámbar","sortPosition":0,"dateAdded":"2025-01-01T00:00:00Z","lastEpisodePublished":"2026-11-01T00:00:00Z"},
+            {"uuid":"C","title":"Middle","sortPosition":1,"dateAdded":"2023-01-01T00:00:00Z","lastEpisodePublished":"2026-12-10T00:00:00Z","folderUuid":"F"},
+            {"uuid":"D","title":"Delta","sortPosition":0,"dateAdded":"2022-01-01T00:00:00Z","lastEpisodePublished":"2026-01-01T00:00:00Z","folderUuid":"F"}],
+          "folders":[{"folderUuid":"F","name":"Folder","sortPosition":1,"dateAdded":"2024-06-01T00:00:00Z","podcastsSortType":1}]}"""
+        val f = Fake(mapOf("/user/podcast/list" to { _, _ -> 200 to list },
+            "/user/named_settings/update" to { _, _ -> if (gridOrder == null) 500 to "" else 200 to """{"gridOrder":{"value":$gridOrder,"changed":false}}""" }))
+        return PocketCasts(f, PocketCasts.Login("ACC", "REF")).shows().map { it.uuid }
+    }
+
+    @Test fun showsComeInThePhonesOrder() {
+        assertEquals(listOf("B", "D", "C", "A"), ordered(PocketCasts.SORT_DRAG_DROP)) // folder at 1, its shows by name
+        assertEquals(listOf("B", "D", "C", "A"), ordered(PocketCasts.SORT_NAME)) // Ámbar, Folder, Zebra (no "The")
+        assertEquals(listOf("D", "C", "A", "B"), ordered(PocketCasts.SORT_LATEST_EPISODE)) // folder's newest is Dec 10
+        assertEquals(listOf("B", "D", "C", "A"), ordered(PocketCasts.SORT_DATE_ADDED))
+        assertEquals(listOf("B", "D", "C", "A"), ordered(null)) // setting unavailable: date added
     }
 }

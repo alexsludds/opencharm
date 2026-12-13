@@ -106,6 +106,8 @@ class PlayerScreensTest {
     @Test fun music() {
         if (app.sources.jellyfin == null) return
         scenario.onActivity { it.showLibrary() }
-        shot("m1-music", 8000)
+        shot("m1-music", 3000)
+        tapCover("Albums")
+        shot("m2-albums", 8000)
     }
 }
