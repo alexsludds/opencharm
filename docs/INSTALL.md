@@ -1,50 +1,106 @@
 # Installing opencharm on the watch
 
-## Quick way: one command
+## Before you start
 
-Turn on USB debugging on the watch (Settings > About > tap Build number 7 times,
-then Developer options > USB debugging), put it on the cradle, and paste this into
-Terminal on your Mac:
+You need:
+
+- The watch, its charging cradle and a Mac. Tested on the LOKMAT APPLLP 4 Pro
+  (Android 8.1, 466x466).
+- Your Wi-Fi name and password.
+- The Muse app on your phone.
+- A free Muse SDK token. Log in at [gadgets.muse.ai](https://gadgets.muse.ai), open the
+  SDK tokens page, accept the terms and generate one. Pairing fails without it. Treat it
+  like a password: don't paste it into chats, issues or screenshots.
+
+Don't sign in to any accounts on the watch yet. Android won't make Kip device owner while
+an account is signed in. You can add them afterwards.
+
+## 1. Turn on USB debugging
+
+On the LOKMAT, tapping **Build number** may not unlock Developer options. Use the chip
+maker's engineering menu instead:
+
+1. Open the watch's phone dialer and type `*#*#83781#*#*`. The menu opens on the last `*`,
+   without pressing call.
+2. Go to **Debug & Log** and turn on **USB Debug**. Change nothing else in there: other
+   settings can break the watch.
+
+If the code does nothing, install **Shortcut Creator** (`com.alextern.shortcuthelper`)
+from the Play Store, choose **Settings > Developer options**, and tap the triangle at the
+top right to open the hidden page. This comes from
+[a guide for an older watch](https://github.com/eisaev/SuperSUInstaller) with a similar
+chip, and hasn't been tried on the LOKMAT. If you sign in to Google for the Play Store,
+remove that account again before step 2.
+
+On other watches, the usual way is Settings > About > tap **Build number** 7 times, then
+Settings > Developer options > **USB debugging**.
+
+## 2. Open the setup window
+
+Press the watch firmly onto the cradle and plug the cradle **straight into the Mac**, not
+through a hub. Then paste this into Terminal:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/alexsludds/opencharm/main/tools/setup_gui.py | python3 -
+```
+
+A page opens in your browser. Pick your Wi-Fi from the networks the watch can see, paste the
+Wi-Fi password and Muse SDK token, and press **Set up the watch**. What you type goes straight
+to the watch over USB; it isn't saved or sent anywhere else. Networks that also ask for a
+username aren't supported: join those on the watch.
+
+Prefer Terminal? This does the same and asks for the details there:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/alexsludds/opencharm/main/tools/setup.sh | bash
 ```
 
-It installs adb if needed, installs the latest release (checksum checked), makes
-Kip device owner and the home screen, grants permissions, checks for an offline
-voice, and installs Tailscale. Run it again any time; finished steps are skipped.
-The manual steps below do the same thing by hand.
+Tap **Allow** if the watch asks about USB debugging. The script then installs Kip, makes it
+device owner and the home screen, joins Wi-Fi, installs Tailscale, saves the token and opens
+pairing. Device owner lets Kip install its own updates.
 
+The cradle can drop the connection for a second or two. The script waits and retries. If it
+still stops, press the watch down and run it again; finished steps are skipped.
 
-Tested target: LOKMAT APPLLP 4 Pro (Android 8.1, 466x466). Steps run from a Mac.
+## 3. Pair with Muse
 
-## 1. Get the APK
+When the setup window says so, in the Muse app:
+
+1. Go to **Settings > Devices > Developer mode > Allow community devices**.
+2. Add a device and pick `MuseGadgetXXXXXX`.
+3. At the Wi-Fi step, pick the network the watch is on. If it asks for a password, Kip
+   ignores what you enter.
+
+Setup finishes by itself once the watch is paired. To pair again later, open
+**Pairing and accounts > Muse and TP-Link** on the watch.
+
+## 4. Sign in to Tailscale (optional)
+
+Tailscale lets the watch reach your NAS from anywhere. Open it from
+**Pairing and accounts > Tailscale** and sign in with your tailnet. Kip then turns on its
+always-on VPN by itself.
+
+Use the NAS's Tailscale name (for example `http://nas:8096` with MagicDNS) in the apps
+below, so the same address works at home and away.
+
+## If something goes wrong
+
+| What you see | What to do |
+| --- | --- |
+| The Mac doesn't see the watch | Reseat it, plug the cradle straight into the Mac, and check `adb devices`. If macOS sees a "Spreadtrum Phone" but adb lists nothing, USB debugging is still off. |
+| `unauthorized` in `adb devices` | Tap **Allow** on the watch. |
+| "The gadget doesn't have an SDK token" | Open the setup window again and paste the token. |
+| Muse offers a network called "Cellular" and crashes | Kip is older than build 7. Update it under **Updates** in the panel. |
+| Setup stops before device owner | Remove every account in Settings > Accounts and run the script again. |
+
+## Doing step 2 by hand
 
 Download `opencharm.apk` from the latest
-[release](https://github.com/alexsludds/opencharm/releases/latest). After this first
-install the watch updates itself; see [RELEASES.md](RELEASES.md).
-
-## 2. Turn on ADB on the watch
-
-1. Settings > About > tap **Build number** seven times.
-2. Settings > Developer options > turn on **USB debugging**.
-3. Connect the charging cable to the Mac (the LOKMAT cradle carries data).
-
-On the Mac:
+[release](https://github.com/alexsludds/opencharm/releases/latest), then:
 
 ```sh
 brew install android-platform-tools
 adb devices            # accept the prompt on the watch
-```
-
-## 3. Remove accounts (needed for device owner)
-
-`dpm set-device-owner` refuses if any account is signed in on the watch.
-Settings > Accounts: remove every account. You can add Google back after step 5.
-
-## 4. Install and make it the launcher
-
-```sh
 adb install -r opencharm.apk
 adb shell dpm set-device-owner dev.opencharm.app/.AdminReceiver
 adb shell cmd notification allow_listener dev.opencharm.app/dev.opencharm.app.MediaListener
@@ -53,8 +109,7 @@ adb shell pm grant dev.opencharm.app android.permission.ACCESS_COARSE_LOCATION
 adb shell cmd package set-home-activity dev.opencharm.app/.LauncherActivity
 ```
 
-Press the crown. Kip should appear. Being device owner lets the launcher pin itself
-(kiosk mode), so the stock watch face can't take over.
+After this first install the watch updates itself; see [RELEASES.md](RELEASES.md).
 
 To undo everything:
 
@@ -63,31 +118,13 @@ adb shell dpm remove-active-admin dev.opencharm.app/.AdminReceiver
 adb uninstall dev.opencharm.app
 ```
 
-## 5. Pair with Muse
-
-1. Swipe up on Kip to open the panel, then Pairing and accounts > Muse and TP-Link.
-2. Paste your SDK token from gadgets.muse.ai (Community devices), or
-   tap **Pair with the Muse app**. The watch advertises as `MuseGadgetXXXXXX`.
-3. In the Muse app on the iPhone: Devices > Add community device, pick the watch.
-4. Kip waves when the link is up. Hold the crown and talk; let go to send.
-
-## 6. Lights
+## 5. Lights
 
 In settings, enter your TP-Link (Kasa) login once. At home the watch talks to the
 plugs and bulbs directly on Wi-Fi; away from home it goes through the Kasa cloud.
 Ask Muse "turn off the living room lights".
 
-## 7. Tailscale (your NAS, from anywhere)
-
-Install Tailscale on the watch from the Play Store and sign in with your tailnet.
-Then make it always-on so the NAS is reachable whenever the watch has data:
-Settings > Network > VPN > Tailscale > turn on **Always-on VPN**
-(in kiosk mode, open settings with `adb shell am start -a android.settings.VPN_SETTINGS`).
-
-Use the NAS's Tailscale name (for example `http://nas:8096` with MagicDNS) in the apps
-below, so the same address works at home and away.
-
-## 8. Podcasts, music and audiobooks
+## 6. Podcasts, music and audiobooks
 
 ```sh
 adb install pocketcasts.apk      # or install from the Play Store on the watch
@@ -106,7 +143,7 @@ server by its Tailscale name. Download albums for offline play.
 Audiobooks: install **Audiobookshelf** and sign in to your server the same way.
 The launcher's crown and voice controls work with both.
 
-## 9. Signal and WhatsApp
+## 7. Signal and WhatsApp
 
 Install the app on the watch and link it to your existing account as a second
 device, so your number and chats stay on the iPhone too:
@@ -118,14 +155,14 @@ device, so your number and chats stay on the iPhone too:
   scan with WhatsApp on the iPhone (Settings > Linked devices). WhatsApp supports
   Android 6 and up.
 
-The launcher reads their notifications (granted in step 4). Replies are dictated and
+The launcher reads their notifications (granted in step 2). Replies are dictated and
 transcribed on the watch, which needs a speech recognizer: install the Google app
 from the Play Store and download your language for offline speech
 (Settings > Languages > Offline speech recognition). Messages never go to the agent.
 
 Turn either plugin on or off in the panel under Plugins.
 
-## 10. Two-factor codes
+## 8. Two-factor codes
 
 The Codes plugin keeps your authenticator codes on the watch, sealed by the
 Android Keystore, and shows them only after a PIN. They are never sent to the agent

@@ -10,6 +10,11 @@ Backends plug in behind one interface. Meta Muse comes first, as a Muse
 ([muse-gadget-sdk](https://github.com/facebookincubator/muse-gadget-sdk),
 Apache-2.0).
 
+## Set up a watch
+
+Follow [docs/INSTALL.md](docs/INSTALL.md): turn on USB debugging, run one script from a Mac,
+and pair with Muse.
+
 ## Layout
 
 | Path | What it is |

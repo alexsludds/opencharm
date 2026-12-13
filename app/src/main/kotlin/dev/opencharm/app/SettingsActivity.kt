@@ -17,6 +17,8 @@ import kotlinx.coroutines.launch
 
 /** Settings on a round 466 px screen: pairing, tokens, voice, lights. */
 class SettingsActivity : Activity() {
+    companion object { const val PAIR = "pair" } // open ready to pair
+
     private val app get() = application as CharmApp
     private var ble: BleSetupServer? = null
 
@@ -41,10 +43,15 @@ class SettingsActivity : Activity() {
         val state = note(if (app.muse.paired) "Paired as ${app.muse.identity.nodeId}" else "Not paired")
         val sdk = field("SDK token from gadgets.muse.ai", value = app.muse.sdkToken)
         button("Save SDK token") { app.muse.sdkToken = sdk.text.toString(); state.text = "Saved" }
-        button("Pair with the Muse app") {
+        fun pair() {
             app.muse.sdkToken = sdk.text.toString().ifBlank { app.muse.sdkToken }
             ble?.stop()
             ble = BleSetupServer(this, app.muse) { s -> runOnUiThread { state.text = s } }.also { it.start() }
+        }
+        button("Pair with the Muse app") { pair() }
+        if (intent.getBooleanExtra(PAIR, false)) {
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            pair()
         }
         note("In the Muse app: Settings › Devices › Developer mode › Allow community devices, then add a device.")
 
