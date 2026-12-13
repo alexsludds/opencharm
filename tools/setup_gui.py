@@ -20,7 +20,7 @@ PLUGINS = (
     ("whatsapp", "WhatsApp", "Message alerts, read aloud, dictated replies", "Open WhatsApp on the watch and link it: on your phone, WhatsApp > Settings > Linked devices."),
     ("twofa", "Codes", "Two-factor codes behind a PIN", "On the watch, swipe up > Plugins > Codes to set a PIN and import your codes."),
     ("lights", "Lights", "TP-Link Kasa plugs and bulbs", ""),
-    ("listening", "Listening", "Podcasts, music and audiobooks", "Install your player on the watch and sign in, such as Pocket Casts, Finamp or Audiobookshelf."),
+    ("listening", "Listening", "Podcasts, music and audiobooks", "Setup installs Jellify (music), AntennaPod (podcasts) and Audiobookshelf. Open each from Kip's panel > Listening and sign in to your servers, then pair earbuds."),
     ("timers", "Timers", "Timers and alarms", ""),
 )
 lock = threading.Lock()

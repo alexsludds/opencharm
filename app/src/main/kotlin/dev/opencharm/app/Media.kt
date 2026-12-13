@@ -64,10 +64,30 @@ class Media(private val context: Context, private val onPlaying: (Boolean, Strin
         val pos = c.playbackState?.position ?: return
         c.transportControls.seekTo(maxOf(0L, pos + seconds * 1000))
     }
-    /** Starts a specific app's playback when nothing is active, e.g. Pocket Casts' "Up Next". */
-    fun launch(pkg: String) {
-        context.packageManager.getLaunchIntentForPackage(pkg)?.let { context.startActivity(it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    /** Opens another app; the launcher sets this so kiosk mode lets the app through. */
+    var opener: (android.content.Intent) -> Unit = { context.startActivity(it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+
+    /** The first installed app of [kind], or null. */
+    fun player(kind: Kind): String? = kind.packages.firstOrNull { context.packageManager.getLaunchIntentForPackage(it) != null }
+
+    /** Opens the player for [kind]; false when none is installed. */
+    fun open(kind: Kind): Boolean {
+        val pkg = player(kind) ?: return false
+        context.packageManager.getLaunchIntentForPackage(pkg)?.let(opener)
+        return true
     }
 
-    companion object { const val POCKET_CASTS = "au.com.shiftyjelly.pocketcasts" }
+    /** The apps setup installs, then the ones people may already use. */
+    enum class Kind(val label: String, vararg val packages: String) {
+        MUSIC("Music", JELLIFY, "com.unicornsonlsd.finamp"),
+        PODCASTS("Podcasts", ANTENNAPOD, POCKET_CASTS),
+        BOOKS("Audiobooks", AUDIOBOOKSHELF),
+    }
+
+    companion object {
+        const val POCKET_CASTS = "au.com.shiftyjelly.pocketcasts"
+        const val ANTENNAPOD = "de.danoeh.antennapod"
+        const val JELLIFY = "com.cosmonautical.jellify"
+        const val AUDIOBOOKSHELF = "com.audiobookshelf.app"
+    }
 }

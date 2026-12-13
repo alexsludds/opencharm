@@ -57,6 +57,7 @@ class LauncherActivity : Activity(), PluginUi {
         window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON or WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD)
         kip = KipView(this)
         sosCover = SosCover(this, kip)
+        app.media.opener = { openOutside(it) }
         panel = Panel(this)
         root = android.widget.FrameLayout(this).apply {
             setBackgroundColor(android.graphics.Color.BLACK)

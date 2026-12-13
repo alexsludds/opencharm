@@ -92,8 +92,8 @@ class CharmCommands(private val app: CharmApp) : CommandHandler {
             put("optional", buildJsonObject { put("mood", param("string", "One of: done, nudge, think, search, email, cal, weather, music, note, home, nav, error.")) })
         })
         put("charm.media", buildJsonObject {
-            put("description", "Control audio on the charm (Pocket Casts podcasts, music): play, pause, next, or skip forward or back.")
-            put("required", buildJsonObject { put("action", param("string", "One of: play, pause, next, forward, back, podcasts.")) })
+            put("description", "Control audio on the charm: play, pause, next, skip forward or back, or open its music (Jellyfin), podcast or audiobook app.")
+            put("required", buildJsonObject { put("action", param("string", "One of: play, pause, next, forward, back, music, podcasts, audiobooks.")) })
             put("optional", buildJsonObject { put("seconds", param("integer", "For forward or back; default 30.")) })
         })
         put("charm.buzz", buildJsonObject { put("description", "Vibrate the charm briefly to get the user's attention.") })
@@ -128,8 +128,11 @@ class CharmCommands(private val app: CharmApp) : CommandHandler {
                     when (s("action")) {
                         "play" -> app.media.play(); "pause" -> app.media.pause(); "next" -> app.media.next()
                         "forward" -> app.media.seekBy(secs); "back" -> app.media.seekBy(-secs)
-                        "podcasts" -> app.media.launch(Media.POCKET_CASTS)
-                        else -> return fail("action must be play, pause, next, forward, back or podcasts")
+                        "podcasts", "music", "audiobooks" -> {
+                            val kind = when (s("action")) { "music" -> Media.Kind.MUSIC; "podcasts" -> Media.Kind.PODCASTS; else -> Media.Kind.BOOKS }
+                            if (!app.media.open(kind)) return fail("no ${kind.label.lowercase()} app is installed on the charm")
+                        }
+                        else -> return fail("action must be play, pause, next, forward, back, music, podcasts or audiobooks")
                     }
                     ok {}
                 }

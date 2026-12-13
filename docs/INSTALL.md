@@ -126,22 +126,15 @@ Ask Muse "turn off the living room lights".
 
 ## 6. Podcasts, music and audiobooks
 
-```sh
-adb install pocketcasts.apk      # or install from the Play Store on the watch
-```
+Tick **Listening** in the setup window. Setup then installs three players from their
+official releases: **Jellify** for music from Jellyfin (GitHub), **AntennaPod** for
+podcasts (F-Droid, no account needed) and **Audiobookshelf** (GitHub).
 
-Sign in to Pocket Casts on the watch so your queue syncs. Pair Bluetooth earbuds in
-Settings > Bluetooth (open settings with `adb shell am start -a android.settings.SETTINGS`
-while kiosk mode is on). When something is playing, Kip wears headphones and the
-crown pauses and resumes. Ask Muse to skip, go back 30 seconds, or play.
-
-If Pocket Casts misbehaves on 8.1, AntennaPod is a free fallback with the same controls.
-
-Music: install **Finamp** (native Jellyfin music app) and sign in to your Jellyfin
-server by its Tailscale name. Download albums for offline play.
-
-Audiobooks: install **Audiobookshelf** and sign in to your server the same way.
-The launcher's crown and voice controls work with both.
+On the watch, swipe up on Kip and open **Listening**. Open each app from there and sign
+in to your server by its Tailscale name (for example `http://nas:8096`), then pair
+earbuds under **Earbuds**. When something is playing, Kip wears headphones and the
+button pauses and resumes. Ask Muse to play, skip, go back 30 seconds, or "open my
+audiobooks". Pocket Casts and Finamp also work if you install them yourself.
 
 ## 7. Signal and WhatsApp
 
