@@ -136,11 +136,10 @@ Ask Muse "turn off the living room lights".
 
 ## 6. Add-ons: Google, podcasts, music and audiobooks
 
-Tick what you want under **Add-ons** in the setup window: a **Google account** (needed for
-Play Store apps), **Pocket Casts** for podcasts, **Audiobookshelf** for audiobooks and
-**Jellify** for music from Jellyfin. Audiobookshelf and Jellify come from their official GitHub
-releases. Setup opens Google sign-in and Pocket Casts' Play Store page on the watch, and
-waits while you sign in and tap Install there.
+Tick what you want under **Add-ons**: **Pocket Casts** for podcasts, **Audiobookshelf** for
+audiobooks and **Jellify** for music from Jellyfin. All three come from their official GitHub
+releases, so none needs a Google account. A **Google account** is there for other Play Store
+apps, but Google's sign-in page may not load on the LOKMAT's old built-in web engine.
 
 To add more later, open Kip Hub, tick the add-ons and press **Install add-ons only**. Over
 Wi-Fi, Kip downloads Audiobookshelf and Jellify itself and opens Pocket Casts' store page; the

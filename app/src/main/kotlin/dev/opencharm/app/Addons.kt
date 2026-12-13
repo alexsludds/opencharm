@@ -14,13 +14,13 @@ import java.net.URL
 
 /**
  * Optional apps (the Mac hub and setup.sh list the same ones). GitHub ones Kip can install itself over
- * Wi-Fi, as device owner, from the project's official releases; Play Store ones need the user to tap Install.
+ * Wi-Fi, as device owner, from each project's official GitHub releases.
  */
 object Addons {
     class Addon(val id: String, val pkg: String, val repo: String? = null, val asset: Regex? = null)
 
     val all = listOf(
-        Addon("pocketcasts", Media.POCKET_CASTS),
+        Addon("pocketcasts", Media.POCKET_CASTS, "Automattic/pocket-casts-android", Regex("/app-[0-9.]+\\.apk$")),
         Addon("audiobookshelf", Media.AUDIOBOOKSHELF, "advplyr/audiobookshelf-app", Regex("/app-release\\.apk$")),
         Addon("jellify", Media.JELLIFY, "Jellify-Music/App", Regex("arm64-v8a-release\\.apk$")),
     )
