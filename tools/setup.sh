@@ -36,7 +36,7 @@ kip()  { local i out; for i in 1 2 3 4 5; do online
            case "$out" in *result=*) out="${out#*result=}"; printf '%s' "${out%%\}*}"; return 0 ;; esac; sleep 2; done; printf 'no answer'; }
 sh_()  { online; adb shell "$@" | tr -d '\r'; }
 
-# Add-ons: optional apps, also installable later with ADDONS_ONLY=1 (the setup window's "Install add-ons").
+# Add-ons: optional apps, also installable later with ADDONS_ONLY=1 (Kip Hub's Install and sign-in buttons).
 # google = sign in to a Google account on the watch (for Play Store apps; no add-on needs it).
 addons() {
   [ -n "$ADDONS" ] || return 0
