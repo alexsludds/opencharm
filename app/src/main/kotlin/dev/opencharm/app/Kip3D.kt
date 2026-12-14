@@ -79,7 +79,8 @@ class Kip3D(private val assets: AssetManager) {
             // No clip of their own: the closest existing one, so 2D and 3D Kip never mix.
             "call" to listOf("speak"), "music" to listOf("idle"), "weather" to listOf("idle"),
             "nav" to listOf("think"), "timer" to listOf("think"), "alarm" to listOf("wake"),
-            "auth" to listOf("confused"), "mute" to listOf("rest"),
+            // Not "confused": looping that for hours reads as "say again?" when Kip only needs pairing.
+            "auth" to listOf("offline"), "mute" to listOf("rest"),
         )
     }
 

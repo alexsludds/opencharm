@@ -35,8 +35,12 @@ class OfflineBrain(private val app: CharmApp) {
             onFail = { why ->
                 app.director.cancelListening()
                 // Not asked to be offline: the news is that Muse is out of reach, not that the fallback failed.
-                app.director.show(States.confused, if (app.settings.offlineOnly || why == "Didn't catch that") why
-                    else app.director.connDetail.ifBlank { "Can't reach Muse" }, 2500)
+                app.director.show(States.confused, when {
+                    app.settings.offlineOnly || why == "Didn't catch that" -> why
+                    app.director.conn == Conn.UNPAIRED -> "Not paired with Muse"
+                    app.director.conn == Conn.AUTH_NEEDED -> "Muse sign-in needed"
+                    else -> app.director.connDetail.ifBlank { "Can't reach Muse" }
+                }, 2500)
             },
         )
         return true
