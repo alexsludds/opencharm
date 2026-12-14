@@ -79,7 +79,10 @@ class MapsScreenTest {
 
     private fun tapText(s: String) = scenario.onActivity { act ->
         val t = find<android.widget.TextView>(act) { it is android.widget.TextView && it.text.toString() == s }
-        ((t?.parent as? android.view.View)?.takeIf { it.isClickable } ?: t)?.performClick()
+        // The text sits inside the card or button; click whichever holder takes clicks.
+        var v: android.view.View? = t
+        while (v != null && !v.isClickable) v = v.parent as? android.view.View
+        v?.performClick()
     }
 
     private fun move(to: LatLng, facing: Float) { inst.runOnMainSync { app.navigator.useForTests(to, facing) } }
@@ -114,7 +117,10 @@ class MapsScreenTest {
 
     @Test fun kipShowsTheNextTurn() {
         val r = Directions.parseValhalla(route)
-        inst.runOnMainSync { app.navigator.start(dev.opencharm.nav.Place("Mission Dolores Park", "", d), r) }
+        inst.runOnMainSync {
+            app.director.setAlert(null, null, null) // an earlier test's message would sit above the directions
+            app.navigator.start(dev.opencharm.nav.Place("Mission Dolores Park", "", d), r)
+        }
         shot("n10-kip-face", 4000)
     }
 }
