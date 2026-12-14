@@ -130,9 +130,11 @@ class Sources(private val context: Context, private val store: SecureStore, val 
         }
         main.postDelayed(object : Runnable { override fun run() {
             syncBook()
+            // Keep "what you last played" current while it plays, so Resume after a restart doesn't go back.
+            player.current?.let { if (player.isPlaying) rememberLast(it, player.positionMs) }
             // An episode's place goes to Pocket Casts every minute while it plays.
             val t = player.current
-            if (t != null && player.isPlaying && t.id.startsWith(PocketCasts.EPISODE) && System.currentTimeMillis() - lastEpisodeSync > 60_000) syncEpisode(t, player.positionMs)
+            if (t != null && player.isPlaying && t.id.startsWith(PocketCasts.EPISODE) && System.currentTimeMillis() - lastEpisodeSync > 30_000) syncEpisode(t, player.positionMs)
             main.postDelayed(this, SYNC_MS)
         } }, SYNC_MS)
         // Auto-download: a first look a minute after start, then every three hours.
