@@ -250,7 +250,7 @@ class MapsScreen(activity: LauncherActivity, onClose: () -> Unit) : RoundScreen(
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
                 addView(LinearLayout(context).apply {
-                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
                     addView(arrow, LinearLayout.LayoutParams(u(15.0), u(15.0)).apply { rightMargin = u(2.0) })
                     addView(dist)
                 })

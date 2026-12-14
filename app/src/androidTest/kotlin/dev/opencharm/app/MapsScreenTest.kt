@@ -57,6 +57,7 @@ class MapsScreenTest {
                 }
             }, "opencharm-test")
             app.navigator.stop()
+            app.navigator.speakTurns = false // the emulator's speech engine crashes
             app.navigator.useForTests(a, 270f)
         }
         app.settings.speakReplies = false
@@ -64,7 +65,7 @@ class MapsScreenTest {
         SystemClock.sleep(2000)
     }
 
-    @After fun stop() { inst.runOnMainSync { app.navigator.stop(); app.navigator.useForTests(null) }; scenario.close() }
+    @After fun stop() { inst.runOnMainSync { app.navigator.stop(); app.navigator.useForTests(null); app.navigator.speakTurns = true }; scenario.close() }
 
     private fun shot(name: String, wait: Long = 3000) {
         SystemClock.sleep(wait)
