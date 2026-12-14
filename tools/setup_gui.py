@@ -105,9 +105,9 @@ def b64(text):
     return base64.b64encode(text.encode()).decode()
 
 
-def provider(method, arg=None):
+def provider(method, arg=None, timeout=30):
     line = "content call --uri content://dev.opencharm.setup --method %s" % method + (" --arg %s" % arg if arg else "")
-    m = re.search(r"result=(.*)}\]", adb_stdin(line))
+    m = re.search(r"result=(.*)}\]", adb_stdin(line, timeout=timeout))
     return m.group(1) if m else ""
 
 
@@ -148,13 +148,13 @@ def link():
     return None, None
 
 
-def kip(method, arg=None):
+def kip(method, arg=None, timeout=30):
     """A setup action on Kip, over USB if connected, otherwise over Wi-Fi."""
     how, _ = link()
     if how == "usb":
-        return provider(method, arg)
+        return provider(method, arg, timeout)
     if how == "wifi":
-        return wifi_call(method, arg, timeout=30)
+        return wifi_call(method, arg, timeout=timeout)
     return "not connected"
 
 
@@ -230,6 +230,21 @@ def podcasts():
         return {"error": "The watch sent something unexpected."}
 
 
+def music(kept_only=False):
+    """What Kip keeps from Jellyfin, and the playlists, albums and artists to pick from, or {"error": why}.
+    kept_only skips the library, for polling while songs download."""
+    how, _ = link()
+    if not how:
+        return {"error": "The watch isn't connected."}
+    r = kip("music", "kept" if kept_only else None, timeout=90)  # a big library takes a while to list
+    if not r.startswith("ok "):
+        return {"error": {"not signed in": "Sign Kip in to Jellyfin first, under Add-ons.", "unknown method": "Update Kip to pick music from here."}.get(r, "The watch didn't answer: " + (r or "no reply"))}
+    try:
+        return json.loads(base64.b64decode(r[3:]).decode("utf-8", "replace"))
+    except ValueError:
+        return {"error": "The watch sent something unexpected."}
+
+
 def start_job(label, values, addons_only=True, addon=None):
     """Runs setup.sh in the background (one at a time). False if one is already running."""
     with lock:
@@ -298,6 +313,13 @@ def act(v):
     if what == "podcastdelete" and re.fullmatch(r"all|[A-Za-z0-9-]{8,64}", aid):
         r = kip("podcastdelete", aid)
         return {"ok": r == "ok", "msg": ("All downloads deleted" if aid == "all" else "Deleted from the watch") if r == "ok" else "Couldn't delete: " + r}
+    if what == "musicset":
+        try:
+            want = json.loads(v.get("set", "{}"))
+        except ValueError:
+            return {"ok": False, "msg": "Nothing to do."}
+        r = kip("musicset", b64(json.dumps(want)))
+        return {"ok": r == "ok", "msg": "" if r == "ok" else "The watch didn't take that: " + r}
     if what == "plugin" and aid in {p[0] for p in PLUGINS}:
         r = kip("plugins", "%s=%s" % (aid, "1" if v.get("on") else "0"))
         return {"ok": r.startswith("ok"), "msg": "", "plugins": parse_plugins("result=" + r)}
@@ -460,6 +482,11 @@ dialog::backdrop{background:rgba(20,14,8,.45);backdrop-filter:blur(3px)}dialog[o
 .prow{display:flex;gap:14px;align-items:center;padding:11px 0;border-bottom:1px solid var(--line)}.prow:last-child{border:0}.prow .t{flex:1;min-width:0}.prow b{display:block;font-weight:600}.prow small{color:var(--soft);font-size:12.5px;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .plist{padding:4px 18px}.art{width:44px;height:44px;border-radius:10px;object-fit:cover;background:var(--line);flex:none}select.mini{width:auto;padding:6px 10px;font-size:13.5px}
 .trash{border:0;background:none;color:var(--soft);width:34px;height:34px;border-radius:8px;display:grid;place-items:center}.trash:hover{color:var(--bad);background:color-mix(in srgb,var(--bad) 10%,transparent)}
+.tabs{display:inline-flex;background:color-mix(in srgb,var(--ink) 7%,transparent);border-radius:10px;padding:3px}.tabs button{border:0;background:none;padding:6px 14px;border-radius:8px;font-weight:600;font-size:14px;color:var(--soft)}.tabs button[aria-pressed=true]{background:var(--card);color:var(--ink);box-shadow:var(--shadow)}
+.covers{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px}.cov{position:relative;border:0;background:none;padding:0;text-align:left;border-radius:14px}.cov .im{aspect-ratio:1;border-radius:14px;background:linear-gradient(135deg,#8a4dff,#2c9cff);overflow:hidden;display:grid;place-items:center;color:#fff;box-shadow:var(--shadow);transition:transform .15s}
+.cov .im img{width:100%;height:100%;object-fit:cover}.cov:hover .im{transform:translateY(-2px)}.cov b{display:block;font-size:13.5px;margin-top:7px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cov small{display:block;color:var(--soft);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cov .tick{position:absolute;top:8px;right:8px;width:28px;height:28px;border-radius:50%;background:rgba(0,0,0,.45);border:2px solid #fff;display:grid;place-items:center;color:#fff;font-weight:800;font-size:15px}.cov.on .tick{background:var(--ok);border-color:var(--ok)}.cov.on .im{outline:3px solid var(--ok);outline-offset:2px}
+.bar{height:5px;border-radius:9px;background:var(--line);margin-top:8px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ok);width:0;transition:width .4s}
 [hidden]{display:none!important}
 </style>
 <aside><div class="brand"><img id="kipimg" src="kip.png" alt="" onerror="this.remove()">Kip Hub</div>
@@ -469,6 +496,7 @@ dialog::backdrop{background:rgba(20,14,8,.45);backdrop-filter:blur(3px)}dialog[o
 <nav aria-label="Sections">
 <button data-p="addons"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><path d="M17.5 14v7M14 17.5h7"/></svg>Add-ons<span class="n" id="n_addons"></span></button>
 <button data-p="plugins"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"/></svg>Plugins<span class="n" id="n_plugins"></span></button>
+<button data-p="music"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>Music<span class="n" id="n_music"></span></button>
 <button data-p="podcasts"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="11" r="2"/><path d="M8.6 14.4a5 5 0 1 1 6.8 0M5.8 17.2a9 9 0 1 1 12.4 0M12 13v8"/></svg>Podcasts<span class="n" id="n_pods"></span></button>
 <button data-p="listening"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1v-6h3zM3 19a2 2 0 0 0 2 2h1v-6H3z"/></svg>Listening</button>
 <button data-p="watch"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="6"/><path d="M9 6.5 9.5 2h5l.5 4.5M9 17.5 9.5 22h5l.5-4.5M12 10v2l1 1"/></svg>Watch &amp; setup</button>
@@ -478,6 +506,14 @@ dialog::backdrop{background:rgba(20,14,8,.45);backdrop-filter:blur(3px)}dialog[o
 <div class="banner" id="scan"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--go)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v6M8 8h8v5a4 4 0 0 1-8 0zM12 17v5"/></svg><div class="t"><b id="scant">Looking for the watch…</b><span id="scans"></span></div><button class="btn ghost" id="rescan">Check again</button></div>
 <div class="grid" id="addons"></div></section>
 <section id="p_plugins" hidden><h1>Plugins</h1><p class="lede">What Kip does on the watch. Switches take effect right away, over the cable or Wi-Fi.</p><div class="grid" id="plugins"></div></section>
+<section id="p_music" hidden><h1>Music</h1><p class="lede">Pick the playlists, albums and artists Kip keeps on the watch, so they play with no connection. Playlists stay in step as you change them in Jellyfin.</p>
+<div id="mu_err" class="banner" hidden><div class="t"><b>Music isn't available</b><span id="mu_errt"></span></div><button class="btn ghost" id="mu_retry">Try again</button></div>
+<div id="mu_body" hidden><div class="panel"><div class="prow"><div class="t"><b>Only on Wi-Fi</b><small>Keeps downloads off the watch's mobile data</small></div><label class="switch"><input type="checkbox" id="mu_wifi" aria-label="Only on Wi-Fi"><span></span></label></div>
+<div class="prow"><div class="t"><b id="mu_last">Not checked yet</b><small id="mu_lastw"></small><div class="bar" id="mu_bar" hidden><i></i></div></div><button class="btn" id="mu_sync">Download now</button></div></div>
+<h2 id="mu_keph">On the watch</h2><div class="panel plist" id="mu_kept"></div>
+<div class="row" style="margin:26px 0 12px;gap:6px"><div class="tabs" id="mu_tabs"><button data-t="playlists" aria-pressed="true">Playlists</button><button data-t="albums">Albums</button><button data-t="artists">Artists</button></div><span style="flex:1"></span><input id="mu_q" placeholder="Find" style="max-width:260px"></div>
+<div class="covers" id="mu_grid"></div><div class="row" style="margin-top:20px"><span style="flex:1"></span><button class="btn danger" id="mu_delall">Remove all music from the watch</button></div></div>
+<p class="empty" id="mu_wait">Asking the watch for your library…</p></section>
 <section id="p_podcasts" hidden><h1>Podcasts</h1><p class="lede">Which shows Kip downloads to the watch, how many episodes of each, and what's on it now. Changes save as you make them.</p>
 <div id="pod_err" class="banner" hidden><div class="t"><b>Podcasts aren't available</b><span id="pod_errt"></span></div><button class="btn ghost" id="pod_retry">Try again</button></div>
 <div id="pod_body" hidden><div class="panel"><div class="prow"><div class="t"><b>Only on Wi-Fi</b><small>Keeps downloads off the watch's mobile data</small></div><label class="switch"><input type="checkbox" id="pod_wifi" aria-label="Only on Wi-Fi"><span></span></label></div>
@@ -531,7 +567,7 @@ async function act(b){let r;try{r=await post("act",b)}catch(e){r={ok:false,msg:"
  if(r.job)watchJob();else toast(r.msg,!r.ok);return r}
 // --- pages
 function go(p){page=p;for(const s of document.querySelectorAll("main>section"))s.hidden=s.id!=="p_"+p;for(const b of document.querySelectorAll("nav button"))b.toggleAttribute("aria-current",b.dataset.p===p),b.dataset.p===p&&b.setAttribute("aria-current","page");
- if(p==="watch"&&!looked)look();if(p==="podcasts")loadPods();history.replaceState(null,"","#"+p)}
+ if(p==="watch"&&!looked)look();if(p==="podcasts")loadPods();if(p==="music")loadMusic();history.replaceState(null,"","#"+p)}
 for(const b of document.querySelectorAll("nav button"))b.onclick=()=>go(b.dataset.p);
 // --- add-on cards
 function addonView(a){const s=H.addons[a.id]||{},usb=H.link==="usb",busy=pending[a.id]||(job&&job.addon===a.id&&job.state==="running");
@@ -628,6 +664,37 @@ async function watchJob(){let r;try{r=await api("progress")}catch(e){return}job=
  else{const warn=(r.log.match(/^\s*! .*$/m)||[""])[0].replace(/^\s*! /,"");say=warn}
  $("jsay").hidden=!say;$("jsay").textContent=say;renderAddons();
  if(r.state==="running")setTimeout(watchJob,1000);else{refresh();setTimeout(()=>{if(job&&job.state!=="running"&&!jobOpen)j.hidden=true},15000)}}
+// --- music
+let MU=null,muTab="playlists";
+const NOTE='<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>';
+async function loadMusic(keptOnly){if(keptOnly&&!MU)keptOnly=false;$("mu_wait").hidden=!!MU;let r;try{r=await api(keptOnly?"music?kept=1":"music")}catch(e){r={error:"The hub was closed. Open Kip Hub again."}}
+ $("mu_wait").hidden=true;if(keptOnly&&r.error)return;$("mu_err").hidden=!r.error;$("mu_errt").textContent=r.error||"";$("mu_body").hidden=!!r.error;if(r.error){MU=null;return}
+ MU=keptOnly?{...MU,...r,playlists:MU.playlists,albums:MU.albums,artists:MU.artists,libraryKnown:MU.libraryKnown}:r;renderMusic();if(r.running)setTimeout(()=>{if(page==="music")loadMusic(true)},4000)}
+$("mu_retry").onclick=()=>loadMusic();
+async function muSet(o){const r=await post("act",{do:"musicset",set:JSON.stringify(o)}).catch(()=>({ok:false,msg:"The hub was closed."}));if(!r.ok)toast(r.msg,true);return r.ok}
+const kind=id=>id.split(":")[0];
+function cover(e,big){const d=el("div",{class:"im"});if(e.image){const i=el("img",{src:e.image,alt:"",loading:"lazy"});i.onerror=()=>{i.remove();d.append(svg(NOTE))};d.append(i)}else d.append(svg(NOTE));return d}
+async function keep(e,on){const was=MU.kept.find(k=>k.id===e.id);if(on&&!was)MU.kept.push({...e,songs:0});if(!on)MU.kept=MU.kept.filter(k=>k.id!==e.id);renderMusic();
+ if(!await muSet({auto:{[e.id]:{on,title:e.title,sub:e.sub,image:e.image}},sync:true})){loadMusic();return}
+ toast(on?e.title+" is downloading to the watch":e.title+" is coming off the watch");MU.running=true;renderMusic();setTimeout(()=>loadMusic(true),3000)}
+function renderMusic(){const m=MU;if(!m)return;$("mu_wifi").checked=m.wifiOnly;
+ $("mu_last").textContent=m.running?(m.of?"Downloading "+m.done+" of "+m.of+" songs":"Checking your music…"):m.last||"Not checked yet";
+ $("mu_lastw").textContent=m.songs+" songs, "+m.mb+" MB on the watch"+(m.lastAt?" · last checked "+ago(m.lastAt):"");
+ $("mu_bar").hidden=!(m.running&&m.of);$("mu_bar").firstChild.style.width=(m.of?100*m.done/m.of:0)+"%";$("mu_sync").disabled=m.running;$("mu_delall").disabled=!m.songs&&!m.kept.length;
+ $("n_music").textContent=m.kept.length?String(m.kept.length):"";$("mu_keph").textContent="On the watch · "+m.kept.length+(m.kept.length===1?" collection":" collections");
+ const name={playlist:"Playlist",album:"Album",artist:"Artist"};
+ $("mu_kept").replaceChildren(...(m.kept.length?m.kept.map(k=>{const im=el("img",{class:"art",src:k.image||"",alt:""});im.onerror=()=>im.style.visibility="hidden";
+  return el("div",{class:"prow"},im,el("div",{class:"t"},el("b",{},k.title),el("small",{},[name[kind(k.id)]||"",k.sub,k.songs?k.songs+" songs downloaded":"waiting to download"].filter(Boolean).join(" · "))),
+   sw(true,"Keep "+k.title,i=>keep(k,i.checked)))}):[el("p",{class:"empty"},"Nothing yet. Pick some below.")]));
+ for(const b of $("mu_tabs").children)b.setAttribute("aria-pressed",b.dataset.t===muTab);
+ const on=new Set(m.kept.map(k=>k.id)),q=$("mu_q").value.trim().toLowerCase(),list=(m[muTab]||[]).filter(e=>!q||(e.title+" "+e.sub).toLowerCase().includes(q));
+ $("mu_grid").replaceChildren(...(list.length?list.slice(0,600).map(e=>{const c=el("button",{class:"cov"+(on.has(e.id)?" on":""),"aria-pressed":on.has(e.id),title:on.has(e.id)?"On the watch. Click to remove":"Click to keep on the watch"},
+  cover(e),el("span",{class:"tick"},on.has(e.id)?"✓":"+"),el("b",{},e.title),el("small",{},e.sub||" "));c.onclick=()=>keep(e,!on.has(e.id));return c})
+  :[el("p",{class:"empty"},q?"Nothing matches.":m.libraryKnown?"None in your library.":"Jellyfin didn't answer, so your library can't be listed. Try again in a moment.")]))}
+for(const b of $("mu_tabs").children)b.onclick=()=>{muTab=b.dataset.t;renderMusic()};$("mu_q").oninput=renderMusic;
+$("mu_wifi").onchange=async e=>{if(await muSet({wifiOnly:e.target.checked}))MU.wifiOnly=e.target.checked;else e.target.checked=!e.target.checked};
+$("mu_sync").onclick=async()=>{if(await muSet({sync:true})){toast("Checking your music");MU.running=true;renderMusic();setTimeout(()=>loadMusic(true),3000)}};
+$("mu_delall").onclick=async()=>{if(!await ask("Remove all music from the watch?","Deletes every downloaded song and turns off every playlist, album and artist. Nothing changes in Jellyfin.","Remove all"))return;if(await muSet({deleteAll:true}))loadMusic(true)};
 // --- podcasts
 let POD=null,podBusy=false;const KEEPS=[1,2,3,5,10];
 async function loadPods(){$("pod_wait").hidden=!!POD;let r;try{r=await api("podcasts")}catch(e){r={error:"The hub was closed. Open Kip Hub again."}}
@@ -717,6 +784,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_error(404)
         elif r == "networks":
             self.reply(json.dumps(networks()))
+        elif r in ("music", "music?kept=1"):
+            self.reply(json.dumps(music(r.endswith("kept=1"))))
         elif r == "podcasts":
             self.reply(json.dumps(podcasts()))
         elif r == "hub":
