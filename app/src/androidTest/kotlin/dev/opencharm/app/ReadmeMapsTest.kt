@@ -60,6 +60,9 @@ class ReadmeMapsTest {
             app.navigator.useForTests(a, 270f)
         }
         app.settings.speakReplies = false
+        // No "Resume" pill from an earlier test's podcast over the map's buttons.
+        inst.runOnMainSync { app.sources.player.stop() }
+        app.getSharedPreferences("player", android.content.Context.MODE_PRIVATE).edit().remove("last").commit()
         scenario = ActivityScenario.launch(LauncherActivity::class.java)
         SystemClock.sleep(2000)
     }
