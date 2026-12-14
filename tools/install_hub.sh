@@ -30,6 +30,8 @@ cat > "$APP/Contents/MacOS/kip-hub" <<'RUN'
 D="$HOME/.opencharm"; RAW="https://raw.githubusercontent.com/alexsludds/opencharm/main/tools"
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 for f in setup_gui.py setup.sh; do curl -fsSL -o "$D/$f.new" "$RAW/$f" 2>/dev/null && mv "$D/$f.new" "$D/$f"; rm -f "$D/$f.new"; done
+# Kip's picture in the hub's header, kept current too.
+curl -fsSL -o "$D/kip.png.new" "https://raw.githubusercontent.com/alexsludds/opencharm/main/app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png" 2>/dev/null && mv "$D/kip.png.new" "$D/kip.png"; rm -f "$D/kip.png.new"
 [ -f "$D/setup_gui.py" ] || { osascript -e 'display alert "Kip Hub needs the internet the first time it opens."'; exit 1; }
 # An older hub still running would keep this one from opening, so stop it first.
 pkill -f "$D/setup_gui.py" 2>/dev/null
