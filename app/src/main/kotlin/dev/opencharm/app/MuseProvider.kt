@@ -58,7 +58,7 @@ class MuseProvider(
     override val name = "Muse"
     private val _events = MutableSharedFlow<AgentEvent>(extraBufferCapacity = 64)
     override val events: SharedFlow<AgentEvent> = _events
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + Guard.handler("muse"))
     private val http = OkHttpClient.Builder().pingInterval(20, TimeUnit.SECONDS).readTimeout(0, TimeUnit.MILLISECONDS).build()
     private var job: Job? = null
     @Volatile private var link: LinkSession? = null
@@ -80,7 +80,41 @@ class MuseProvider(
 
     override fun start() {
         if (job?.isActive == true) return
-        job = scope.launch { runLoop() }
+        job = scope.launch {
+            // Whatever goes wrong in one pass, keep trying: a silent stop would leave Kip offline all day.
+            while (isActive) {
+                try { runLoop(); return@launch }
+                catch (e: Exception) {
+                    if (e is CancellationException && e !is TimeoutCancellationException) throw e
+                    Log.e(TAG, "connect loop failed; starting over", e); Telemetry.event("caught", "${e.javaClass.name} in muse loop"); delay(5_000)
+                }
+            }
+        }
+        watchNetwork()
+    }
+
+    /**
+     * A new network (Wi-Fi to SIM, back in signal, the café's Wi-Fi) means the old socket is dead or about to be:
+     * try again right away instead of sitting out the back-off, even with the screen off.
+     */
+    private var netWatched = false
+    private fun watchNetwork() {
+        if (netWatched) return
+        netWatched = true
+        try {
+            val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+            cm.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
+                /** The last default network, kept through a loss so the next one counts as a change. */
+                private var current: android.net.Network? = null
+                override fun onAvailable(network: android.net.Network) {
+                    val previous = current
+                    current = network
+                    if (link == null) { retryNow(); return }
+                    // Connected over the old network: that socket won't survive the switch.
+                    if (previous != null && previous != network) { Log.i(TAG, "network changed; reconnecting"); restart() }
+                }
+            })
+        } catch (e: Exception) { Log.w(TAG, "network watch: ${e.javaClass.simpleName}") }
     }
 
     override fun stop() {
@@ -94,6 +128,8 @@ class MuseProvider(
     fun retryNow() { retry.trySend(Unit) }
     private val retry = Channel<Unit>(Channel.CONFLATED)
     private var failures = 0
+    /** Token refreshes refused in a row. */
+    private var refusals = 0
     /** Why the last try failed, for Kip's face and the Brain page. */
     @Volatile private var trouble = ""
 
@@ -125,8 +161,15 @@ class MuseProvider(
         var res = api.fetchVms(store.get(K_ACCESS)!!)
         if (res.status == 401) {
             val r = api.refresh(store.get(K_REFRESH) ?: "", identity.deviceId, sdkToken)
-            if (r.value != null) { store.put(K_ACCESS, r.value!!.accessToken); store.put(K_REFRESH, r.value!!.refreshToken); res = api.fetchVms(r.value!!.accessToken) }
-            else if (r.status == 401) return Outcome.UNPAIRED
+            if (r.value != null) { refusals = 0; store.put(K_ACCESS, r.value!!.accessToken); store.put(K_REFRESH, r.value!!.refreshToken); res = api.fetchVms(r.value!!.accessToken) }
+            else if (r.status == 401) {
+                // Only a refusal that keeps coming is a real unpairing: forgetting the pairing can't be undone
+                // without the phone, so a hiccup (a proxy, a captive portal, a bad moment at Meta) mustn't do it.
+                refusals++
+                trouble = "Sign-in refused"
+                if (refusals >= FORGET_AFTER_REFUSALS) { refusals = 0; return Outcome.UNPAIRED }
+                return Outcome.CLOSED
+            }
             else { trouble = if (r.status == null) "No internet" else "Sign-in refused (${r.status})"; return Outcome.CLOSED }
         }
         if (res.status == null) { trouble = "No internet"; return Outcome.CLOSED }
@@ -260,7 +303,7 @@ class MuseProvider(
                     quietTurnEnd(1500)
                 }
             }
-            "delta.message_start" -> { s("message_id")?.let { replies[it] = StringBuilder() } }
+            "delta.message_start" -> { s("message_id")?.let { synchronized(replies) { replies[it] = StringBuilder(); while (replies.size > 20) replies.remove(replies.keys.first()) } } }
             "delta.text_append" -> {
                 val id = s("message_id") ?: return
                 val sb = replies.getOrPut(id) { StringBuilder() }
@@ -328,6 +371,7 @@ class MuseProvider(
     companion object {
         private const val TAG = "MuseProvider"
         private const val REGISTER_TIMEOUT_MS = 40_000L
+        private const val FORGET_AFTER_REFUSALS = 5
         const val K_MAC = "mac"; const val K_NODE = "node_id"; const val K_SDK = "sdk_token"
         const val K_ACCESS = "access_token"; const val K_REFRESH = "refresh_token"
         const val K_API_V2 = "api_url_v2"; const val K_NOISE = "noise_host"; const val K_VM = "preferred_vm_id"; const val K_CHAT = "chat_id"

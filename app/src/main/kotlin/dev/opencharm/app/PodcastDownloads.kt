@@ -93,13 +93,19 @@ class PodcastDownloads(private val context: Context) {
         if (running) return "Already downloading"
         if (wifiOnly && !onWifi()) return "Waiting for Wi-Fi".also { lastResult = it }
         running = true
+        // Keep the CPU up for the download: with the screen off the watch would otherwise doze off halfway.
+        val lock = (context.getSystemService(Context.POWER_SERVICE) as android.os.PowerManager)
+            .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "opencharm:podcasts").apply { setReferenceCounted(false); acquire(30 * 60_000L) }
         try {
             val wanted = HashMap<String, PocketCasts.Episode>()
+            // A show Pocket Casts didn't answer for: its episodes on the watch stay, whatever else happens.
+            val unknown = HashSet<String>()
+            var upNextKnown = true
             for (show in shows()) {
                 try { pc.episodes(show, 15).filter { !it.played }.take(keep).forEach { wanted[it.uuid] = it } }
-                catch (e: Exception) { Log.w("Podcasts", "episodes $show: ${e.javaClass.simpleName}") }
+                catch (e: Exception) { unknown.add(show); Log.w("Podcasts", "episodes $show: ${e.javaClass.simpleName}") }
             }
-            if (upNext) try { pc.upNext().take(UP_NEXT).forEach { wanted[it.uuid] = it } } catch (e: Exception) { Log.w("Podcasts", "up next: ${e.javaClass.simpleName}") }
+            if (upNext) try { pc.upNext().take(UP_NEXT).forEach { wanted[it.uuid] = it } } catch (e: Exception) { upNextKnown = false; Log.w("Podcasts", "up next: ${e.javaClass.simpleName}") }
             var got = 0; var failed = 0
             for (e in wanted.values) {
                 if (file(e.uuid) != null) { saveMeta(e); continue }
@@ -108,13 +114,17 @@ class PodcastDownloads(private val context: Context) {
             // Played, or pushed out by newer ones: free the space.
             var dropped = 0
             val mine = manual()
-            for (id in downloaded()) if (id !in wanted && id !in mine && id != keepPlaying) { delete(id); dropped++ }
+            // Only when every list came back: on a café's sign-in page or a server hiccup, nothing is deleted.
+            if (unknown.isEmpty() && upNextKnown) {
+                for (id in downloaded()) if (id !in wanted && id !in mine && id != keepPlaying) { delete(id); dropped++ }
+            }
             return listOfNotNull(
                 if (got > 0) "Downloaded $got" else null,
                 if (failed > 0) "$failed didn't download" else null,
                 if (dropped > 0) "removed $dropped played" else null,
+                if (unknown.isNotEmpty() || !upNextKnown) "couldn't reach Pocket Casts" else null,
             ).joinToString(", ").ifEmpty { "Up to date" }.also { lastResult = it }
-        } finally { running = false }
+        } finally { running = false; try { lock.release() } catch (_: Exception) {} }
     }
 
     private fun fetch(e: PocketCasts.Episode): Boolean {
@@ -122,6 +132,8 @@ class PodcastDownloads(private val context: Context) {
         return try {
             client.newCall(Request.Builder().url(e.url).header("User-Agent", "OpenCharm").build()).execute().use { r ->
                 if (!r.isSuccessful) return false
+                // A Wi-Fi sign-in page answers with HTML, not audio: don't keep that as an episode.
+                if (r.body?.contentType()?.type == "text") { Log.w("Podcasts", "download ${e.uuid}: got a web page"); return false }
                 r.body?.byteStream()?.use { input -> part.outputStream().use { input.copyTo(it, 64 * 1024) } } ?: return false
             }
             part.renameTo(File(dir, "${e.uuid}.mp3"))
