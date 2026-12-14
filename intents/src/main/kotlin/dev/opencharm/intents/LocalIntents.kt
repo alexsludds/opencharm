@@ -11,6 +11,9 @@ sealed class LocalIntent {
     object ReadMessages : LocalIntent()
     object Quiet : LocalIntent()
     object Help : LocalIntent()
+    /** Walking directions to a place, by name or address. */
+    data class Walk(val to: String) : LocalIntent()
+    object StopWalk : LocalIntent()
     /** Play something of Kip's own: the newest podcast episode, the book you're in, or what you last played. */
     data class Listen(val what: String) : LocalIntent()  // podcast, book, last
     data class Speed(val rate: Float) : LocalIntent()
@@ -32,6 +35,9 @@ object LocalIntents {
         val s = " " + raw.lowercase().replace(Regex("[^a-z0-9:'. -]"), " ").replace(Regex("\\.(?!\\d)"), " ").replace(Regex("\\s+"), " ").trim() + " "
         fun has(vararg w: String) = w.any { s.contains(" $it ") }
 
+        if (has("cancel", "stop", "end", "clear") && has("directions", "navigation", "navigating", "route")) return LocalIntent.StopWalk
+        Regex("(?i)^\\s*(?:please )?(?:walk me to|walk to|take me to|navigate to|walking directions to|directions to|get me to|how do i (?:get|walk) to)\\s+(?:the nearest |the )?(.+?)[.?!]*\\s*$")
+            .find(raw)?.let { m -> return LocalIntent.Walk(m.groupValues[1].trim()) }
         if (has("sleep") && has("timer", "in", "after", "off", "cancel", "end")) {
             if (has("off", "cancel", "stop")) return LocalIntent.Sleep(-1)
             if (has("end", "episode", "chapter")) return LocalIntent.Sleep(0)

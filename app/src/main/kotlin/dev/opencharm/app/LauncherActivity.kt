@@ -118,6 +118,8 @@ class LauncherActivity : Activity(), PluginUi {
         applyBrightness()
         if (relock) { relock = false; enterKiosk() }
         alwaysOnTailscale()
+        // Walking somewhere: the screen comes back to the directions, not to Kip.
+        if (app.navigator.active && overlay == null && !panel.isOpen) showMaps()
         app.plugins.ui = this
         app.kipShowing = true
         app.updater.onStart = { panel.close() }
@@ -457,6 +459,9 @@ class LauncherActivity : Activity(), PluginUi {
     /** Kip's own podcasts (Pocket Casts account), with auto-download. */
     fun showPodcasts() = showOverlay(PodcastsScreen(this) { closeOverlay() }, secure = false)
 
+    /** Maps and walking directions. */
+    fun showMaps() = showOverlay(MapsScreen(this) { closeOverlay() }, secure = false)
+
     private fun showOverlay(v: View, secure: Boolean) {
         closeOverlay()
         if (secure) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -511,6 +516,7 @@ class LauncherActivity : Activity(), PluginUi {
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        if (requestCode == 3) app.navigator.retryGps()
         if (requestCode == 2 && grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) afterStorage?.invoke()
         afterStorage = null
     }
@@ -519,6 +525,11 @@ class LauncherActivity : Activity(), PluginUi {
         private const val RESUME_CHECK_MS = 700L
         @Volatile internal var live: java.lang.ref.WeakReference<LauncherActivity>? = null
         /** For setup (SetupProvider): opens a screen outside kiosk mode, such as Google sign-in. */
+        /** Directions just started from Kip (Muse): show them if the screen is up. */
+        fun showMapsIfOpen() {
+            val a = live?.get()?.takeUnless { it.isFinishing || it.isDestroyed } ?: return
+            a.runOnUiThread { if (a.overlay !is MapsScreen) { a.panel.close(); a.tiles.close(); a.showMaps() } }
+        }
         fun openFromSetup(intent: Intent): Boolean {
             val a = live?.get()?.takeUnless { it.isFinishing || it.isDestroyed } ?: return false
             a.runOnUiThread { a.openOutside(intent) }

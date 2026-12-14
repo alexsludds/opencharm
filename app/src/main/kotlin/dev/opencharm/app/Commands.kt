@@ -6,6 +6,7 @@ import dev.opencharm.kasa.KasaCloud
 import dev.opencharm.kasa.KasaDevice
 import dev.opencharm.kasa.KasaLocal
 import dev.opencharm.kip.States
+import dev.opencharm.nav.Geo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
@@ -99,6 +100,12 @@ class CharmCommands(private val app: CharmApp) : CommandHandler {
                 put("rate", param("number", "For speed: 0.5 to 3, where 1 is normal."))
             })
         })
+        put("charm.maps.walk", buildJsonObject {
+            put("description", "Walking directions on the charm, turn by turn with a buzz on the wrist before each turn. Use for 'walk me to', 'directions to', 'how do I get to' on foot. Searches near the user.")
+            put("required", buildJsonObject { put("destination", param("string", "Where to: a place name or an address, like 'Ferry Building' or '500 Valencia St'.")) })
+        })
+        put("charm.maps.stop", buildJsonObject { put("description", "End the walking directions on the charm.") })
+        put("charm.maps.status", buildJsonObject { put("description", "Where the walking directions on the charm are: the destination, the next turn and how far is left.") })
         put("charm.buzz", buildJsonObject { put("description", "Vibrate the charm briefly to get the user's attention.") })
     }
 
@@ -155,6 +162,24 @@ class CharmCommands(private val app: CharmApp) : CommandHandler {
                         else -> return fail("action must be play, pause, next, forward, back, music, podcasts or audiobooks")
                     }
                     ok {}
+                }
+                "charm.maps.walk" -> {
+                    val to = s("destination")?.takeIf { it.isNotBlank() } ?: return fail("destination is required")
+                    val r = kotlinx.coroutines.CompletableDeferred<Pair<String?, String?>>()
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { app.navigator.walkTo(to) { okText, err -> r.complete(okText to err) } }
+                    val (said, err) = r.await()
+                    if (said == null) fail(err ?: "no route") else ok { put("started", said) }
+                }
+                "charm.maps.stop" -> { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { app.navigator.stop() }; ok {} }
+                "charm.maps.status" -> {
+                    val n = app.navigator
+                    val p = n.progress
+                    if (!n.active) ok { put("active", false) }
+                    else ok {
+                        put("active", true); put("destination", n.place?.name ?: "")
+                        p?.next?.let { put("next", it.instruction); put("next_in", Geo.spoken(p.toNext, n.imperial)) }
+                        p?.let { put("left", Geo.spoken(it.remaining, n.imperial)); put("arrived", it.arrived) }
+                    }
                 }
                 "charm.buzz" -> { Buzz.tick(app); ok {} }
                 else -> fail("unknown command")

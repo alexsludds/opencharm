@@ -86,6 +86,7 @@ class MediaTiles(private val activity: LauncherActivity) : FrameLayout(activity)
                 setPadding(u(14.0), 0, u(14.0), u(4.0))
             })
         }
+        tiles.add(Triple("Maps", context.getDrawable(android.R.drawable.ic_menu_mapmode)) { close(); activity.showMaps() })
         // Brings your earbuds over; with none paired yet (or none to ask for), opens Bluetooth settings.
         tiles.add(Triple("Earbuds", context.getDrawable(android.R.drawable.stat_sys_data_bluetooth)) {
             close()
@@ -93,19 +94,21 @@ class MediaTiles(private val activity: LauncherActivity) : FrameLayout(activity)
             else if (app.earbuds.connected) android.widget.Toast.makeText(context, "Earbuds connected", android.widget.Toast.LENGTH_SHORT).show()
             else activity.openOutside(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS))
         })
-        // Two per row; a lone last tile sits centred.
-        tiles.chunked(2).forEach { pair ->
+        // Two per row, a lone last tile centred. Five or more tiles go three across, a little smaller, so every row stays inside the circle.
+        val three = tiles.size > 4
+        tiles.chunked(if (three) 3 else 2).forEach { pair ->
             val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-            pair.forEach { (label, icon, go) -> row.addView(tile(label, icon, go)) }
+            pair.forEach { (label, icon, go) -> row.addView(tile(label, icon, if (three) 21.0 else 25.0, go)) }
             grid.addView(row)
         }
         addView(grid, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     }
 
-    private fun tile(label: String, icon: android.graphics.drawable.Drawable?, go: () -> Unit) = LinearLayout(context).apply {
+    private fun tile(label: String, icon: android.graphics.drawable.Drawable?, side: Double, go: () -> Unit) = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-        val d = u(25.0)
-        setPadding(u(3.0), u(2.0), u(3.0), u(2.0))
+        val d = u(side)
+        val pad = if (side < 25) 1.6 else 3.0
+        setPadding(u(pad), u(2.0), u(pad), u(2.0))
         addView(ImageView(context).apply {
             setImageDrawable(icon); scaleType = ImageView.ScaleType.FIT_CENTER
             val p = u(3.5); setPadding(p, p, p, p)

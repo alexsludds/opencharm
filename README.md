@@ -22,6 +22,7 @@ Kip Hub any time, over the cable or Wi-Fi, to change settings, logins and add-on
 |---|---|
 | `muse-core/` | Pure Kotlin/JVM port of the Muse gadget protocol: BLE setup framing, pairing v5, Noise XX, envelopes, the VM link session, the device API. |
 | `app/` | The Android launcher (needs the Android SDK; built in CI). |
+| `nav/` | Maps and walking directions: search (Photon, Nominatim), walking routes (Valhalla, OSRM), and following a route with buzzes before each turn. Free OpenStreetMap services, no keys. |
 | `tools/make_vectors.py` | Makes byte-for-byte test vectors from Meta's Python SDK. |
 | `tools/fake_vm.py` | A local Muse VM built on Meta's Python SDK, for the interop test. |
 

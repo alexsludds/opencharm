@@ -105,6 +105,9 @@ class Director {
     val resumeOffered: Boolean @Synchronized get() = resumeOffer != null
 
     @Synchronized fun setMusic(on: Boolean, title: String? = null) { musicPlaying = on; musicTitle = title; recompute() }
+    /** Walking directions: the next turn, shown under Kip in its map pose; null when they end. */
+    private var navLine: String? = null
+    @Synchronized fun setNav(line: String?) { if (line != navLine) { navLine = line; recompute() } }
     val music: Boolean @Synchronized get() = musicPlaying
     /** A brief scene with a line of text (offline answers). */
     @Synchronized fun show(state: KipState, text: String, ms: Long = 5000) { listening = false; thinking = null; flash(state, short(text), ms); touch(); recompute() }
@@ -157,6 +160,7 @@ class Director {
             flash != null -> Face(flash!!.first, flash!!.second)
             alert != null -> Face(alert!!.first, short(alert!!.second, 34))
             updating != null -> Face(States.task, updating!!.second)
+            navLine != null -> Face(States.nav, short(navLine!!))
             // While something plays, Kip's resting look is the headphones: they come off for a task and go back on after,
             // even on the charger, offline or with a timer running.
             musicPlaying -> Face(States.music, musicTitle?.let { short(it) } ?: "Now playing")

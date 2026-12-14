@@ -33,7 +33,7 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "opencharm"
-include(":muse-core", ":kip", ":kasa", ":otp", ":intents", ":library")
+include(":muse-core", ":kip", ":kasa", ":otp", ":intents", ":library", ":nav")
 // The Android app needs the Android SDK. CI has it; a machine without it
 // still builds and tests the protocol modules.
 val hasAndroidSdk = System.getenv("ANDROID_HOME") != null ||
