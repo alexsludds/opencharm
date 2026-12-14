@@ -90,7 +90,19 @@ class KipRenderer {
         drawCaptions(C, d, status ?: cur.status(lastNow - t0), sub, backed = true)
     }
 
+    /**
+     * How far (in the 200-unit face) the status line sits above its usual place, so a control at the bottom of
+     * the screen (the home player) doesn't cover what Kip says. A lifted line always gets its dark band.
+     */
+    @Volatile var captionLift = 0.0
+
     private fun drawCaptions(C: Ctx, d: Painter, status: String, sub: String, backed: Boolean) {
+        val lift = captionLift
+        C.save(); C.translate(0.0, -lift)
+        try { drawCaptionLines(C, d, status, sub, backed || lift > 0) } finally { C.restore() }
+    }
+
+    private fun drawCaptionLines(C: Ctx, d: Painter, status: String, sub: String, backed: Boolean) {
         if (backed) {
             // A dark band, so the words read over whatever Kip is holding.
             C.alpha = .72

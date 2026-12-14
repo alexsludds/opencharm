@@ -136,7 +136,16 @@ class MuseProvider(
     private suspend fun runLoop() {
         failures = 0
         while (kotlinx.coroutines.currentCoroutineContext().isActive) {
-            if (!paired) { emit(AgentEvent.Connection(Conn.UNPAIRED)); delay(5000); continue }
+            if (!paired) {
+                if (!unpairedNoted) {
+                    unpairedNoted = true
+                    // A token that's stored but can't be opened means the Keystore lost its key, not that Muse let go.
+                    val why = if (store.has(K_ACCESS)) "token stored but unreadable" else "no token"
+                    Log.w(TAG, "not paired: $why"); Telemetry.event("unpaired", why)
+                }
+                emit(AgentEvent.Connection(Conn.UNPAIRED)); delay(5000); continue
+            }
+            unpairedNoted = false
             emit(AgentEvent.Connection(Conn.CONNECTING))
             trouble = "Can't reach Muse"
             retry.tryReceive()
@@ -248,7 +257,12 @@ class MuseProvider(
         emit(AgentEvent.Failed("Muse said ${r.status}"))
     }
 
+    /** Whether this spell of being unpaired has been logged yet. */
+    private var unpairedNoted = false
+
     private fun forgetPairing() {
+        Log.w(TAG, "forgetting the pairing: sign-in refused $FORGET_AFTER_REFUSALS times"); Telemetry.event("unpaired", "sign-in refused")
+        unpairedNoted = true
         store.clear(K_ACCESS, K_REFRESH, K_API_V2, K_NOISE, K_VM, K_NODE, K_CHAT)
         approvals.clear()?.let { emit(AgentEvent.ApprovalElsewhere(false)) }
         emit(AgentEvent.Connection(Conn.UNPAIRED))

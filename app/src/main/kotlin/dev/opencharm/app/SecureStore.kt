@@ -46,6 +46,9 @@ class SecureStore(context: Context) {
         } catch (e: Exception) { null }
     }
 
+    /** Whether a value is stored under [name], readable or not. */
+    @Synchronized fun has(name: String): Boolean = prefs.contains(name)
+
     @Synchronized fun clear(vararg names: String) { prefs.edit().apply { names.forEach { remove(it) } }.apply() }
 
     private companion object { const val ALIAS = "opencharm.store" }

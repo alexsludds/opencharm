@@ -67,7 +67,7 @@ class LauncherActivity : Activity(), PluginUi {
         root = android.widget.FrameLayout(this).apply {
             setBackgroundColor(android.graphics.Color.BLACK)
             addView(kip)
-            homePlayer = HomePlayer(this@LauncherActivity)
+            homePlayer = HomePlayer(this@LauncherActivity) { up -> kip.liftCaptions(up) }
             val s = minOf(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
             addView(homePlayer, android.widget.FrameLayout.LayoutParams((s * .62).toInt(), android.widget.FrameLayout.LayoutParams.WRAP_CONTENT,
                 android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL).apply { bottomMargin = (s * .045).toInt() })

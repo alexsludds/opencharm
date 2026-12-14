@@ -32,6 +32,9 @@ class KipView(context: Context) : View(context) {
 
     val state: KipState get() = renderer.state
 
+    /** Raises the status line above a control at the bottom of the face (the home player) while it's up. */
+    fun liftCaptions(up: Boolean) { renderer.captionLift = if (up) CAPTION_LIFT else 0.0; invalidate() }
+
     fun show(state: KipState) {
         if (state === renderer.state) return
         renderer.set(state, now())
@@ -88,5 +91,10 @@ class KipView(context: Context) : View(context) {
             Telemetry.frame((t0 - lastFrameNs) / 1e6, (end - t0) / 1e6, if (ambient) 250.0 else vsync)
         }
         lastFrameNs = if (running) t0 else 0L
+    }
+
+    private companion object {
+        /** The home player's height plus a gap, in the renderer's 200-unit face. */
+        const val CAPTION_LIFT = 27.0
     }
 }

@@ -17,10 +17,12 @@ import dev.opencharm.library.PocketCasts
 
 /**
  * A small pill at the bottom of Kip's home: while Kip plays, its cover with previous, play/pause and
- * next; otherwise, for a few days after, "Resume" and what you last played. Tap the cover to open
- * Now Playing. Kip is the watch face and the lock screen, so this is both.
+ * next; once it stops, "Resume" and what you last played, for a few minutes. Tap the cover to open
+ * Now Playing; swipe it down or hold it to put it away until something plays again. Kip is the watch
+ * face and the lock screen, so this is both. [onShown] says when it comes and goes, so Kip's status
+ * line can move out of its way.
  */
-class HomePlayer(private val activity: LauncherActivity) : LinearLayout(activity) {
+class HomePlayer(private val activity: LauncherActivity, private val onShown: (Boolean) -> Unit = {}) : LinearLayout(activity) {
     private val app = activity.application as CharmApp
     private val player = app.sources.player
     private val size = minOf(resources.displayMetrics.widthPixels, resources.displayMetrics.heightPixels)
@@ -38,6 +40,14 @@ class HomePlayer(private val activity: LauncherActivity) : LinearLayout(activity
     private val toggle = glyph(Glyph.Kind.PLAY) { player.toggle() }
     private val next = glyph(Glyph.Kind.NEXT) { if (isTalk()) player.seekBy(30) else player.next() }
     private var shownArt: String? = null
+    /** When playback last stopped (paused, ended, or before Kip started); null while playing. */
+    private var idleSince: Long? = null
+    /** Put away by hand: stays hidden until something plays. */
+    private var dismissed = false
+    private var shown: Boolean? = null
+    private val recheck = Runnable { update() }
+    private var downY = 0f
+    private var swiping = false
 
     init {
         orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
@@ -48,9 +58,43 @@ class HomePlayer(private val activity: LauncherActivity) : LinearLayout(activity
         addView(label, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         listOf(prev, toggle, next).forEach { addView(it, LayoutParams(u(8.5), u(8.5)).apply { leftMargin = u(.6) }) }
         art.setOnClickListener { Buzz.tick(context); openNowPlaying() }
+        listOf(this, art, label, prev, toggle, next).forEach { it.setOnLongClickListener { dismiss(); true } }
         label.setOnClickListener { Buzz.tick(context); if (player.current != null) openNowPlaying() else resume() }
         player.listen { update() }
         update()
+    }
+
+    /** A downward swipe that starts anywhere on the pill, even on a button, puts it away. */
+    override fun onInterceptTouchEvent(e: android.view.MotionEvent): Boolean {
+        when (e.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> { downY = e.rawY; swiping = false }
+            android.view.MotionEvent.ACTION_MOVE -> if (e.rawY - downY > u(4.0)) swiping = true
+        }
+        return swiping
+    }
+
+    override fun onTouchEvent(e: android.view.MotionEvent): Boolean {
+        when (e.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> { downY = e.rawY; swiping = false }
+            android.view.MotionEvent.ACTION_MOVE -> {
+                val dy = (e.rawY - downY).coerceAtLeast(0f)
+                if (dy > u(4.0)) swiping = true
+                translationY = dy; alpha = (1f - dy / u(20.0)).coerceIn(.2f, 1f)
+            }
+            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                val far = e.rawY - downY > u(8.0)
+                translationY = 0f; alpha = 1f
+                if (swiping && far) dismiss()
+                swiping = false
+            }
+        }
+        super.onTouchEvent(e) // the pill's own long press
+        return true
+    }
+
+    private fun dismiss() {
+        if (dismissed) return
+        Buzz.tick(context); dismissed = true; update()
     }
 
     private fun isTalk() = player.current?.id?.let { it.startsWith(PocketCasts.EPISODE) || it.startsWith(Audiobookshelf.BOOK) } == true
@@ -76,11 +120,20 @@ class HomePlayer(private val activity: LauncherActivity) : LinearLayout(activity
     }
 
     fun update() {
+        removeCallbacks(recheck)
+        val now = System.currentTimeMillis()
         val t = player.current
-        val last = if (t == null) app.sources.lastPlayed()?.takeIf { System.currentTimeMillis() - it.at < RESUME_DAYS * 86_400_000L } else null
+        if (player.isPlaying) { idleSince = null; dismissed = false }
+        else if (idleSince == null) idleSince = if (t == null) app.sources.lastPlayed()?.at ?: 0L else now
+        val last = if (t == null) app.sources.lastPlayed() else null
         val track = t ?: last?.track
-        visibility = if (track == null) GONE else VISIBLE
-        if (track == null) return
+        // Up while something plays, and for a few minutes after it stops; then Kip has the screen back.
+        val idleFor = idleSince?.let { now - it }
+        val show = track != null && !dismissed && (idleFor == null || idleFor < LINGER_MS)
+        visibility = if (show) VISIBLE else GONE
+        if (shown != show) { shown = show; onShown(show) }
+        if (!show || track == null) return
+        if (idleFor != null) postDelayed(recheck, LINGER_MS - idleFor + 500)
         if (shownArt != track.art || art.drawable == null) { shownArt = track.art; app.sources.covers.into(art, track.art, u(10.0), track.title) }
         val playing = t != null
         label.text = if (playing) (if (isTalk() && app.sources.book != null && t!!.id.startsWith(Audiobookshelf.BOOK)) app.sources.book!!.title else t!!.title) else "Resume  ·  ${track.title}"
@@ -92,5 +145,10 @@ class HomePlayer(private val activity: LauncherActivity) : LinearLayout(activity
         toggle.setImageDrawable(Glyph(if (player.isPlaying) Glyph.Kind.PAUSE else Glyph.Kind.PLAY, Color.WHITE))
     }
 
-    companion object { private const val RESUME_DAYS = 3 }
+    override fun onDetachedFromWindow() { removeCallbacks(recheck); super.onDetachedFromWindow() }
+
+    companion object {
+        /** How long the pill stays after playback stops. */
+        private const val LINGER_MS = 5 * 60_000L
+    }
 }
