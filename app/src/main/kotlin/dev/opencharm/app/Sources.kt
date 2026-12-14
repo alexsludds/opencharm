@@ -58,6 +58,7 @@ class Sources(private val context: Context, private val store: SecureStore, val 
     var podcasts: PocketCasts? = PocketCasts.Login.decode(store.get(PC))?.let(::pc); private set
     private fun pc(l: PocketCasts.Login) = PocketCasts(http, l) { store.put(PC, it.encode()) }
     val downloads = PodcastDownloads(context)
+    val music = MusicDownloads(context)
 
     /** For the screen tests: use these accounts for now, without saving them. */
     fun useForTests(music: Jellyfin?, audiobooks: Audiobookshelf?, pocketCasts: PocketCasts?) { jellyfin = music; books = audiobooks; podcasts = pocketCasts }
@@ -124,7 +125,13 @@ class Sources(private val context: Context, private val store: SecureStore, val 
     init {
         player.speedFor = { t -> speed(kindOf(t)) }
         player.skipSilenceFor = { t -> skipSilence(kindOf(t)) }
-        player.resolve = { t -> if (t.url.startsWith(Audiobookshelf.SCHEME)) books?.resolve(t.url) ?: t.url else t.url }
+        player.resolve = { t ->
+            when {
+                t.url.startsWith(Audiobookshelf.SCHEME) -> books?.resolve(t.url) ?: t.url
+                t.id.startsWith(Jellyfin.SONG) -> music.file(t.id)?.absolutePath ?: t.url  // on the watch: no connection needed
+                else -> t.url
+            }
+        }
         player.onProgress = { t, pos, stopped ->
             rememberLast(t, pos)
             val j = jellyfin
@@ -257,7 +264,16 @@ class Sources(private val context: Context, private val store: SecureStore, val 
     }
 
     /** Runs auto-download in the background; [done] gets what it did. */
+    /** Keeps the music you picked on the watch; [done] gets what it did. */
+    fun downloadMusicNow(done: (String) -> Unit = {}) {
+        val j = jellyfin ?: return
+        if (music.ids().isEmpty()) return
+        val playing = player.current?.id
+        Thread { val r = try { music.run(j, playing) } catch (e: Exception) { "Didn't finish" }; main.post { done(r) } }.start()
+    }
+
     fun downloadNow(done: (String) -> Unit = {}) {
+        downloadMusicNow()
         val pc = podcasts ?: return
         if (downloads.shows().isEmpty()) return
         val playing = player.current?.id?.removePrefix(PocketCasts.EPISODE)

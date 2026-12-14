@@ -34,6 +34,7 @@ class MusicScreen(activity: LauncherActivity, onClose: () -> Unit) : RoundScreen
             Triple(Glyph.Kind.QUEUE, "Playlists") { open { covers("Playlists") { j.playlists() } } },
             Triple(Glyph.Kind.DISC, "Albums") { open { albums() } },
             Triple(Glyph.Kind.PERSON, "Artists") { open { covers("Artists") { j.artists() } } },
+            Triple(Glyph.Kind.DOWN, "On watch") { open { downloads() } },
         )
     }
 
@@ -49,7 +50,32 @@ class MusicScreen(activity: LauncherActivity, onClose: () -> Unit) : RoundScreen
         loadInto(get = { j.albums() }) { items -> albumGrid(list, items) }
     }
 
-    private fun tile(e: Entry) = Tile(e.image, e.title) { open { inside(e) } }
+    private val dl get() = sources.music
+
+    private fun tile(e: Entry) = Tile(e.image, e.title, if (dl.isAuto(e.id)) Glyph.Kind.CHECK else null, GREEN) { open { inside(e) } }
+
+    /** Music kept on the watch: what's switched on, space used, and the settings. Works offline. */
+    private fun downloads() {
+        header("On the watch")
+        val kept = dl.kept()
+        list.addView(text(if (dl.count() == 0) "No music on the watch yet" else "${dl.count()} songs  ·  ${dl.usedMb()} MB", 3.8, bold = true))
+        val (done, of) = dl.progress
+        list.addView(text(when { dl.running -> if (of > 0) "Downloading $done of $of…" else "Checking…"; dl.lastAt > 0 -> dl.lastResult; else -> "" }, 3.0, alpha = 120)
+            .apply { setPadding(0, u(.4), 0, u(1.6)) })
+        if (kept.isEmpty()) note("Open a playlist, album or artist and tap Download. Kip keeps it on the watch and in step when it changes.")
+        else grid(kept.map(::tile))
+        list.addView(caption("Settings").apply { setPadding(0, u(3.0), 0, u(1.0)) })
+        pills(Triple(Glyph.Kind.DOWN, "Check now") { sources.downloadMusicNow { refresh() }; post { refresh() } })
+        card(if (dl.wifiOnly) "Wi-Fi only" else "Wi-Fi and mobile data", "Tap to change") { dl.wifiOnly = !dl.wifiOnly; refresh() }
+        list.addView(text("Songs come down as MP3 on Wi-Fi every 3 hours. When a playlist changes, new songs come down and removed ones go.", 3.0, alpha = 120, lines = 4)
+            .apply { setPadding(u(4.0), u(1.0), u(4.0), u(1.0)) })
+        if (dl.count() > 0) list.addView(text("Remove all music from the watch", 3.2, alpha = 130).apply {
+            setPadding(0, u(4.0), 0, u(2.0)); isClickable = true
+            setOnLongClickListener { dl.deleteAll(); Buzz.tick(context); refresh(); true }
+            setOnClickListener { android.widget.Toast.makeText(context, "Hold to remove it all", android.widget.Toast.LENGTH_SHORT).show() }
+        })
+        if (dl.running) { val gen = generation; postDelayed({ if (gen == generation) refresh() }, 3000) }
+    }
 
     /** Albums 100 at a time, with "More" for the next hundred. */
     private fun albumGrid(into: LinearLayout, first: List<Entry>) {
@@ -78,11 +104,25 @@ class MusicScreen(activity: LauncherActivity, onClose: () -> Unit) : RoundScreen
         header(null)
         val j = sources.jellyfin ?: return
         hero(e.image, e.title, e.subtitle)
-        if (e.playable) pills(Triple(Glyph.Kind.PLAY, "Play") { load({ j.tracks(e.id) }) { player.play(it) } },
-            Triple(Glyph.Kind.SHUFFLE, "Shuffle") { load({ j.tracks(e.id) }) { player.play(it.shuffled()) } })
+        // Kept on the watch: play from there, so it works with no connection.
+        fun songs(): List<Track> = dl.tracksOf(e.id).ifEmpty { j.tracks(e.id) }
+        if (e.playable) pills(Triple(Glyph.Kind.PLAY, "Play") { load({ songs() }) { player.play(it) } },
+            Triple(Glyph.Kind.SHUFFLE, "Shuffle") { load({ songs() }) { player.play(it.shuffled()) } })
+        if (e.browsable && !e.id.startsWith(Jellyfin.SONG)) {
+            val on = dl.isAuto(e.id)
+            pills(Triple(if (on) Glyph.Kind.CHECK else Glyph.Kind.DOWN, if (on) "On the watch" else "Download") {
+                dl.setAuto(e, !on)
+                if (!on) { sources.downloadMusicNow { refresh() }; android.widget.Toast.makeText(context, if (dl.wifiOnly) "Downloading on Wi-Fi" else "Downloading", android.widget.Toast.LENGTH_SHORT).show() }
+                refresh()
+            }, accent = if (on) GREEN else Color.argb(36, 255, 255, 255))
+        }
         if (e.id.startsWith(Jellyfin.ARTIST)) pills(Triple(Glyph.Kind.SHUFFLE, "Songs like this") { load({ j.mix(e.id) }) { player.play(it) } },
             accent = Color.argb(36, 255, 255, 255))
-        loadInto(get = { j.children(e.id) }) { items -> show(list, items, numbered = e.id.startsWith(Jellyfin.ALBUM)) }
+        loadInto(get = { j.children(e.id) }, failed = { _ ->
+            val offline = dl.tracksOf(e.id)
+            if (offline.isEmpty()) false
+            else { show(list, offline.map { Entry(it.id, it.title, it.artist, playable = true, durationMs = it.durationMs, image = it.art) }, numbered = e.id.startsWith(Jellyfin.ALBUM)); true }
+        }) { items -> show(list, items, numbered = e.id.startsWith(Jellyfin.ALBUM)) }
     }
 
     /** Albums as covers, songs as cards; tapping a song plays from it. */
@@ -94,7 +134,8 @@ class MusicScreen(activity: LauncherActivity, onClose: () -> Unit) : RoundScreen
         songs.forEachIndexed { i, s ->
             val playing = player.current?.id == s.id
             card(if (numbered) "${i + 1}.  ${s.title}" else s.title, listOfNotNull(if (numbered) null else s.subtitle, s.durationMs.takeIf { it > 0 }?.let(::clock)).joinToString("  ·  "),
-                image = if (numbered) null else s.image, art = !numbered, highlight = playing, into = into) {
+                image = if (numbered) null else s.image, art = !numbered, highlight = playing, into = into,
+                mark = if (dl.file(s.id) != null) Glyph.Kind.CHECK else null, markColor = if (dl.file(s.id) != null) GREEN else null) {
                 if (playing) openNowPlaying() else playAndShow { player.play(songs.map(::trackOf), i) }
             }
         }
@@ -129,5 +170,5 @@ class MusicScreen(activity: LauncherActivity, onClose: () -> Unit) : RoundScreen
     }
 
     private fun trackOf(e: Entry): Track =
-        Track(e.id, e.title, e.subtitle, null, e.durationMs, sources.jellyfin!!.streamUrl(e.id.removePrefix(Jellyfin.SONG)), art = e.image)
+        Track(e.id, e.title, e.subtitle, null, e.durationMs, sources.jellyfin?.streamUrl(e.id.removePrefix(Jellyfin.SONG)) ?: "", art = e.image)
 }
