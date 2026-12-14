@@ -29,6 +29,26 @@ class JellyfinTest {
         assertEquals(l, Jellyfin.Login.decode(l.encode()))
     }
 
+    @Test fun httpThatRedirectsToHttpsSignsInOverHttps() {
+        val ok = 200 to """{"User":{"Id":"U1","Name":"alex"},"AccessToken":"TOK"}"""
+        val f = object : Http {
+            val urls = ArrayList<String>()
+            override fun send(method: String, url: String, headers: Map<String, String>, body: String?): Http.Response {
+                urls.add(url)
+                return if (url.startsWith("http://")) Http.Response(308, "") else Http.Response(ok.first, ok.second)
+            }
+        }
+        val l = Jellyfin.signIn(f, "jellyfin.example.com", "alex", "pw", "dev1")
+        assertEquals("https://jellyfin.example.com", l.url)
+        assertEquals(listOf("http://jellyfin.example.com/Users/AuthenticateByName", "https://jellyfin.example.com/Users/AuthenticateByName"), f.urls)
+    }
+
+    @Test fun unreachableSaysSo() {
+        val f = Http { _, _, _, _ -> throw java.io.IOException("no route") }
+        val e = assertFailsWith<LibraryException> { Jellyfin.signIn(f, "nas:8096", "a", "b", "d") }
+        assertEquals("Couldn't reach http://nas:8096", e.message)
+    }
+
     @Test fun wrongPasswordSaysSo() {
         val f = Fake(mapOf("/Users/AuthenticateByName" to (401 to "")))
         val e = assertFailsWith<LibraryException> { Jellyfin.signIn(f, "http://jf", "a", "b", "d") }
