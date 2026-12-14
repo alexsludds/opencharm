@@ -70,6 +70,11 @@ class ReadmeMapsTest {
         SystemClock.sleep(wait)
         val bmp: Bitmap = inst.uiAutomation.takeScreenshot() ?: return
         File(shots, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        // Also print the shot into the instrumentation output, so it can be read from the CI log.
+        val jpg = java.io.ByteArrayOutputStream().also { bmp.compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
+        android.util.Base64.encodeToString(jpg, android.util.Base64.NO_WRAP).chunked(4000).forEachIndexed { i, part ->
+            inst.sendStatus(0, android.os.Bundle().apply { putString("readmeshot", "$name:$i:$part") })
+        }
     }
 
     private fun <T : android.view.View> find(a: LauncherActivity, test: (android.view.View) -> Boolean): T? {
