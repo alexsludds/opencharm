@@ -35,6 +35,12 @@ class PodcastDownloads(private val context: Context) {
         get() = prefs.getInt("keep", 2)
         set(v) { prefs.edit().putInt("keep", v).apply() }
 
+    /** How many to keep of one show: its own number, set from Kip Hub, or else [keep]. */
+    fun keepFor(show: String) = prefs.getInt("keep.$show", keep)
+    fun hasOwnKeep(show: String) = prefs.contains("keep.$show")
+    /** [n] null goes back to the default, [keep]. */
+    fun setKeepFor(show: String, n: Int?) { prefs.edit().apply { if (n == null) remove("keep.$show") else putInt("keep.$show", n.coerceIn(1, 10)) }.apply() }
+
     /** Only download on Wi-Fi (on by default; the watch's data plan may be small). */
     var wifiOnly: Boolean
         get() = prefs.getBoolean("wifiOnly", true)
@@ -102,7 +108,7 @@ class PodcastDownloads(private val context: Context) {
             val unknown = HashSet<String>()
             var upNextKnown = true
             for (show in shows()) {
-                try { pc.episodes(show, 15).filter { !it.played }.take(keep).forEach { wanted[it.uuid] = it } }
+                try { pc.episodes(show, 15).filter { !it.played }.take(keepFor(show)).forEach { wanted[it.uuid] = it } }
                 catch (e: Exception) { unknown.add(show); Log.w("Podcasts", "episodes $show: ${e.javaClass.simpleName}") }
             }
             if (upNext) try { pc.upNext().take(UP_NEXT).forEach { wanted[it.uuid] = it } } catch (e: Exception) { upNextKnown = false; Log.w("Podcasts", "up next: ${e.javaClass.simpleName}") }

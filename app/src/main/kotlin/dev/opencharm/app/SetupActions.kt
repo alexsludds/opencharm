@@ -6,6 +6,8 @@ import android.net.ConnectivityManager
 import android.net.wifi.WifiConfiguration
 import android.net.wifi.WifiManager
 import java.util.Base64
+import org.json.JSONArray
+import org.json.JSONObject
 
 /** Setup and settings actions, for tools/setup.sh over USB ([SetupProvider]) and the Mac hub over Wi-Fi ([Hub]). Never returns a secret. */
 object SetupActions {
@@ -50,6 +52,13 @@ object SetupActions {
                     " upnext=${s.downloads.upNext} wifionly=${s.downloads.wifiOnly} keep=${s.downloads.keep}" +
                     " last=${last?.let { android.util.Base64.encodeToString(it.track.title.toByteArray(), android.util.Base64.NO_WRAP) } ?: ""} lastat=${last?.at ?: 0}"
             }
+            // Kip Hub's podcasts page. "podcasts": base64 JSON of the shows, their auto-download settings and the episodes on the watch.
+            // Asks Pocket Casts for the shows, so never on the main thread (setup calls aren't).
+            "podcasts" -> podcasts(app)
+            // base64 JSON with any of: auto {show: bool}, keep {show: n, or 0 for the default}, defaultKeep, wifiOnly, upNext, sync.
+            "podcastset" -> setPodcasts(app, JSONObject(decode(arg!!)))
+            // An episode's uuid, or "all": deletes downloads from the watch.
+            "podcastdelete" -> { val d = app.sources.downloads; if (arg == "all") d.deleteAll() else if (arg != null && arg in d.downloaded()) d.delete(arg) else return "unknown episode"; "ok" }
             "addons" -> "ok " + Addons.all.joinToString(",") { "${it.id}=${if (Addons.installed(app, it)) 1 else 0}" }
             "addon" -> Addons.byId(arg)?.let { Addons.install(app, it) } ?: "unknown add-on"
             // Setup types sign-ins by pasting: the watch's key handling drops or moves Shift on typed keys
@@ -84,6 +93,36 @@ object SetupActions {
             }
             else -> "unknown method"
         }
+    }
+
+    private fun podcasts(app: CharmApp): String {
+        val s = app.sources; val d = s.downloads
+        val pc = s.podcasts ?: return "not signed in"
+        val shows = try { pc.shows() } catch (e: Exception) { null }
+        val auto = d.shows(); val manual = d.manual()
+        val o = JSONObject().put("keep", d.keep).put("wifiOnly", d.wifiOnly).put("upNext", d.upNext).put("running", d.running)
+            .put("last", d.lastResult).put("lastAt", d.lastAt).put("mb", d.usedMb()).put("showsKnown", shows != null)
+        o.put("shows", JSONArray().apply {
+            shows?.forEach { put(JSONObject().put("uuid", it.uuid).put("title", it.title).put("author", it.author ?: "").put("image", it.image)
+                .put("auto", it.uuid in auto).put("keep", d.keepFor(it.uuid)).put("own", d.hasOwnKeep(it.uuid))) }
+        })
+        o.put("episodes", JSONArray().apply {
+            d.onWatch().forEach { e -> put(JSONObject().put("uuid", e.uuid).put("title", e.title).put("show", e.showTitle ?: "").put("podcast", e.podcast)
+                .put("mb", (d.file(e.uuid)?.length() ?: 0) / 1_000_000).put("manual", e.uuid in manual).put("published", e.published ?: "")
+                .put("durationMs", e.durationMs).put("playedMs", e.playedMs)) }
+        })
+        return "ok " + Base64.getEncoder().encodeToString(o.toString().toByteArray())
+    }
+
+    private fun setPodcasts(app: CharmApp, v: JSONObject): String {
+        val d = app.sources.downloads
+        v.optJSONObject("auto")?.let { a -> a.keys().forEach { d.setAuto(it, a.getBoolean(it)) } }
+        v.optJSONObject("keep")?.let { k -> k.keys().forEach { d.setKeepFor(it, k.getInt(it).takeIf { n -> n > 0 }) } }
+        if (v.has("defaultKeep")) d.keep = v.getInt("defaultKeep").coerceIn(1, 10)
+        if (v.has("wifiOnly")) d.wifiOnly = v.getBoolean("wifiOnly")
+        if (v.has("upNext")) d.upNext = v.getBoolean("upNext")
+        if (v.optBoolean("sync")) app.sources.downloadNow()
+        return "ok"
     }
 
     private fun decode(s: String) = String(Base64.getDecoder().decode(s))
