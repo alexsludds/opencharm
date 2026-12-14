@@ -30,8 +30,12 @@ class Sources(private val context: Context, private val store: SecureStore, val 
         val b = Request.Builder().url(url)
         headers.forEach { (k, v) -> b.header(k, v) }
         if (method != "GET") b.method(method, (body ?: "").toRequestBody("application/json".toMediaType()))
-        client.newCall(b.build()).execute().use { Http.Response(it.code, it.body?.string() ?: "") }
+        // OkHttp follows a 307/308 on a POST but drops Authorization when the scheme or host changes, so a sign-in sent to
+        // http:// that the server redirects to https:// arrived without it (Jellyfin answers 400). Posts don't follow
+        // redirects: the sign-in sees the redirect and tries https itself, with its headers.
+        (if (method == "GET") client else noRedirects).newCall(b.build()).execute().use { Http.Response(it.code, it.body?.string() ?: "") }
     }
+    private val noRedirects by lazy { client.newBuilder().followRedirects(false).followSslRedirects(false).build() }
 
     /** One id per watch, so the servers list it as one device. */
     val deviceId: String by lazy {

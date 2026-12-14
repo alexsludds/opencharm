@@ -25,7 +25,7 @@ class AudiobookshelfTest {
         var hdr: Map<String, String> = emptyMap()
         val f = Fake(mutableMapOf("/login" to { h, _ -> hdr = h; 200 to
             """{"user":{"id":"U1","username":"alex","token":"OLD","accessToken":"ACC","refreshToken":"REF"},"userDefaultLibraryId":"L1"}""" }))
-        val l = Audiobookshelf.signIn(f, "abs:13378", "alex", "p@ss")
+        val l = Audiobookshelf.signIn(f, "http://abs:13378", "alex", "p@ss")
         assertEquals("true", hdr["x-return-tokens"])
         assertEquals(Audiobookshelf.Login("http://abs:13378", "U1", "L1", "ACC", "REF", "OLD", "alex"), l)
         assertEquals("ACC", l.token)
