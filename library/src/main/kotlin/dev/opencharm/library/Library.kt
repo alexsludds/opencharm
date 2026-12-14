@@ -44,20 +44,25 @@ class LibraryException(message: String) : Exception(message)
 
 /**
  * Posts a sign-in to a server address as it was typed, and returns the base that answered with its response.
- * No scheme means http. A POST isn't followed across a redirect, so when http redirects (a reverse proxy that
- * sends http to https answers 301/308) or can't be reached, the same address is tried over https.
+ * With no scheme, https comes first, so a password never goes out in the clear when the server has https; http
+ * is tried only when https can't be reached (a NAS on http://nas:8096). A POST isn't followed across a redirect
+ * (that would drop the Authorization header), so when http redirects, the same address is tried over https.
  */
 internal fun postSignIn(http: Http, url: String, path: String, headers: Map<String, String>, body: String): Pair<String, Http.Response> {
     val raw = url.trim().trimEnd('/')
     val host = raw.removePrefix("http://").removePrefix("https://")
-    val tries = if (raw.startsWith("https://")) listOf(raw) else listOf("http://$host", "https://$host")
+    val tries = when {
+        raw.startsWith("https://") -> listOf(raw)
+        raw.startsWith("http://") -> listOf(raw, "https://$host")
+        else -> listOf("https://$host", "http://$host")
+    }
     var redirected: Pair<String, Http.Response>? = null
     for (base in tries) {
         val r = try { http.send("POST", base + path, headers, body) } catch (e: Exception) { continue }
         if (r.code in 300..399) { redirected = redirected ?: (base to r); continue }
         return base to r
     }
-    return redirected ?: throw LibraryException("Couldn't reach ${tries.first()}")
+    return redirected ?: throw LibraryException("Couldn't reach ${if (raw.startsWith("http")) raw else "http://$host"}")
 }
 
 /** A server's name for an item as a URL path or query value. */
