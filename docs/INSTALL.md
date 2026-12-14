@@ -49,13 +49,13 @@ opens it fetches the newest version and shows a page in your browser. To run it 
 installing, use `curl -fsSL https://raw.githubusercontent.com/alexsludds/opencharm/main/tools/setup_gui.py | python3 -`.
 
 The hub isn't only for setup: open it any time to see the watch's battery, build and
-connection, and to change Wi-Fi, the Muse token, plugins, logins and add-ons with **Save
-changes**. After the first wired setup it also works over Wi-Fi when the watch is on the same
-network (or on Tailscale). Steps that need the cable are marked **Needs the cable**: the full
-setup and signing Jellify in.
+connection, and to install, sign in to and remove add-ons, switch plugins, and change Wi-Fi and
+the Muse token. Every button does its one thing straight away; there's no Save. After the first
+wired setup it also works over Wi-Fi when the watch is on the same network (or on Tailscale).
+Steps that need the cable say so: the full setup, uninstalling, and signing the apps themselves in.
 
-The first time, the page shows the Wi-Fi networks the watch can see. Pick your Wi-Fi from the networks the watch can see, paste the
-Wi-Fi password and Muse SDK token, and press **Full setup**. What you type goes straight
+The first time, the hub opens on **Watch & setup**. Pick your Wi-Fi from the networks the watch
+can see, paste the Wi-Fi password and Muse SDK token, and press **Run full setup**. What you type goes straight
 to the watch over USB; it isn't saved or sent anywhere else. Networks that also ask for a
 username aren't supported: join those on the watch.
 
@@ -136,17 +136,17 @@ Ask Muse "turn off the living room lights".
 
 ## 6. Add-ons: Google, podcasts, music and audiobooks
 
-Tick what you want under **Add-ons**: **Pocket Casts** for podcasts, **Audiobookshelf** for
-audiobooks and **Jellify** for music from Jellyfin. All three come from their official GitHub
-releases, so none needs a Google account. A **Google account** is there for other Play Store
+Open **Add-ons** in Kip Hub and press **Install** on the ones you want: **Pocket Casts** for
+podcasts, **Audiobookshelf** for audiobooks and **Jellyfin** (with the Jellify app) for music. All three come from their official GitHub
+releases, so none needs a Google account. A **Google account** (under **Watch & setup**) is there for other Play Store
 apps, but Google's sign-in page may not load on the LOKMAT's old built-in web engine.
 
-Under each add-on, Kip Hub takes its sign-in: your Jellyfin server, your Audiobookshelf server
-and, optionally, a Pocket Casts email account. With the watch on the cable, the hub signs each
-app in on the watch, so you never type on its keyboard.
-
-To add more later, open Kip Hub, tick the add-ons and press **Install add-ons only**. Over
-Wi-Fi, Kip downloads the apps itself; the Google account and Jellify sign-in need the cable. Apps already on the watch show as installed.
+Each card's gear opens its settings: your Jellyfin server, your Audiobookshelf server or,
+optionally, a Pocket Casts email account. **Sign in** signs Kip in; with the watch on the cable
+and the box ticked, the hub also signs the app itself in on the watch, so you never type on its
+keyboard. Each card shows whether the app is on the watch and whether Kip is signed in; on the
+cable the hub reads that from the watch itself. Over Wi-Fi, Kip downloads the apps itself;
+**Uninstall** needs the cable, and also signs Kip out of that service.
 
 Then swipe up on Kip and open **Listening**. Open each app from there and sign in to your
 server by its Tailscale name (for example `http://nas:8096`), and pair earbuds under

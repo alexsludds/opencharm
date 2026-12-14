@@ -10,7 +10,12 @@ watch over USB: it is never saved, logged or sent anywhere else. Python standard
 
 After the first wired setup the hub also works over Wi-Fi: Kip gives it a key over USB, saved in
 ~/.opencharm/hub.json (readable only by you), and the hub then talks to Kip on port 8788 of the watch.
-Actions that need the cable (first setup, Jellify sign-in) are marked and only run while it's connected.
+
+The page has an add-ons store: a card per add-on with Install or Uninstall and a gear that opens its settings
+and sign-in. Each action runs on its own, straight away. Over the cable the hub reads the watch's apps and
+accounts itself to show what's installed and signed in. Server addresses and usernames are remembered in
+hub.json to prefill the sign-in; passwords never are. Uninstalling, the apps' own sign-ins, the Google account
+and the full setup need the cable, and are marked.
 """
 import base64, html, json, os, re, secrets, shutil, subprocess, sys, tempfile, threading, time, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -30,15 +35,29 @@ PLUGINS = (
     ("listening", "Listening", "Podcasts, music and audiobooks", "Add your players under Add-ons, then sign in to each on the watch: swipe up on Kip > Listening. Pair earbuds there too."),
     ("timers", "Timers", "Timers and alarms", ""),
 )
-# id, name, what it is, package on the watch (None: a Google account). Ids match addons() in setup.sh.
+# The add-ons store. Ids match addons() in setup.sh and Addons.kt; "kip" is the key in Kip's status that says
+# Kip itself is signed in to that service, "login" the setup method that signs it in (with no argument, out).
+# fields: (key, label, kind, placeholder). Only urls and usernames are remembered on this Mac, never passwords.
 ADDONS = (
-    ("google", "Google account", "Sign in on the watch, for Play Store apps. Not needed for these add-ons", None),
-    ("pocketcasts", "Pocket Casts", "Podcasts, from its official GitHub releases", "au.com.shiftyjelly.pocketcasts"),
-    ("audiobookshelf", "Audiobookshelf", "Audiobooks from your server", "com.audiobookshelf.app"),
-    ("jellify", "Jellify", "Music from your Jellyfin server", "com.cosmonautical.jellify"),
+    {"id": "jellify", "name": "Jellyfin", "kind": "Music", "app": "Jellify", "pkg": "com.cosmonautical.jellify",
+     "what": "Your music library, streamed from your own Jellyfin server. Kip plays it itself; the Jellify app is there for browsing.",
+     "source": "Jellify-Music/App on GitHub", "kip": "music", "login": "jellyfin",
+     "fields": (("jf_url", "Server address", "url", "http://nas:8096"), ("jf_user", "Username", "text", ""), ("jf_password", "Password", "password", "")),
+     "hint": "Use an address the watch can reach: your NAS's Tailscale name works at home and away."},
+    {"id": "audiobookshelf", "name": "Audiobookshelf", "kind": "Audiobooks", "app": "Audiobookshelf", "pkg": "com.audiobookshelf.app",
+     "what": "Audiobooks from your Audiobookshelf server, with your place kept in sync.",
+     "source": "advplyr/audiobookshelf-app on GitHub", "kip": "books", "login": "audiobookshelf",
+     "fields": (("abs_url", "Server address", "url", "http://nas:13378"), ("abs_user", "Username", "text", ""), ("abs_password", "Password", "password", "")),
+     "hint": "Use an address the watch can reach: a Tailscale name works at home and away."},
+    {"id": "pocketcasts", "name": "Pocket Casts", "kind": "Podcasts", "app": "Pocket Casts", "pkg": "au.com.shiftyjelly.pocketcasts",
+     "what": "Podcasts, with your subscriptions and Up Next. It plays without an account; signing in brings your shows.",
+     "source": "Automattic/pocket-casts-android on GitHub", "kip": "podcasts", "login": "pocketcasts",
+     "fields": (("pc_email", "Email", "email", "you@example.com"), ("pc_password", "Password", "password", "")),
+     "hint": "Email accounts only, not \"Sign in with Google\"."},
 )
+BY_ID = {a["id"]: a for a in ADDONS}
 lock = threading.Lock()
-run = {"state": "idle", "log": ""}
+run = {"state": "idle", "log": "", "label": "", "addon": None}
 
 
 def adb(command, timeout=20):
@@ -148,38 +167,126 @@ def hub_status():
     if how == "usb":
         threading.Thread(target=remember_watch, daemon=True).start()
     st = parse_kv(kip("status")) if how else {}
-    adds = {k: v == "1" for k, v in (p.split("=") for p in kip("addons")[3:].split(",") if "=" in p)} if how else {}
     listen = parse_kv(kip("listening")) if how else {}
     if listen.get("last"):
         try: listen["last"] = base64.b64decode(listen["last"]).decode("utf-8", "replace")
         except Exception: listen["last"] = ""
-    return {"link": how, "host": host, "status": st, "addons": adds, "listening": listen, "remembered": bool(load_config().get("key"))}
+    plugins = parse_plugins("result=" + kip("plugins")) if how and st else {}
+    return {"link": how, "host": host, "status": st, "kip": bool(st), "addons": addon_states(how, st), "plugins": plugins,
+            "listening": listen, "remembered": bool(load_config().get("key"))}
 
 
-def save_settings(v):
-    """Applies what was filled in, over USB or Wi-Fi. Returns lines for the log."""
-    out = []
-    if v.get("wifi"):
-        out.append("Wi-Fi: " + kip("wifi", b64(v["wifi"]) + ":" + b64(v.get("wifi_password", ""))))
-    if v.get("token"):
-        out.append("Muse token: " + kip("token", b64(v["token"].strip())))
-    if v.get("tplink_user"):
-        out.append("TP-Link login: " + kip("tplink", b64(v["tplink_user"]) + ":" + b64(v.get("tplink_password", ""))))
-    if v.get("jf_url") and v.get("jf_password"):  # Kip plays music itself; it keeps only the token Jellyfin gives back
-        r = kip("jellyfin", b64(v["jf_url"].strip()) + ":" + b64(v.get("jf_user", "")) + ":" + b64(v["jf_password"]))
-        out.append("Music (Jellyfin): " + ("Kip signed in" if r == "ok" else r.replace("failed ", "")))
-    if v.get("abs_url") and v.get("abs_password"):  # the same for audiobooks: Kip keeps the server's tokens, not the password
-        r = kip("audiobookshelf", b64(v["abs_url"].strip()) + ":" + b64(v.get("abs_user", "")) + ":" + b64(v["abs_password"]))
-        out.append("Audiobooks (Audiobookshelf): " + ("Kip signed in" if r == "ok" else r.replace("failed ", "")))
-    if v.get("pc_email") and v.get("pc_password"):  # podcasts: Kip keeps the account's tokens, not the password
-        r = kip("pocketcasts", b64(v["pc_email"].strip()) + ":" + b64(v["pc_password"]))
-        out.append("Podcasts (Pocket Casts): " + ("Kip signed in" if r == "ok" else r.replace("failed ", "")))
-    if v.get("plugins"):
-        out.append("Plugins: " + kip("plugins", v["plugins"]).split(" ")[0])
-    for a in [x for x in v.get("addons", "").split(",") if x in ("jellify", "audiobookshelf", "pocketcasts")]:
-        out.append(a + ": " + kip("addon", a))
-    v.clear()
-    return "\n".join(out) or "Nothing to change."
+def addon_states(how, st):
+    """What's on the watch and signed in, per add-on. Over the cable it looks at the watch itself, so it's right even
+    for apps installed or signed in some other way; over Wi-Fi it asks Kip."""
+    out = {"google": {"signed_in": None}}
+    if not how:
+        return out
+    if how == "usb":
+        pkgs = set(re.findall(r"package:(\S+)", adb("pm list packages")))
+        accounts = adb("dumpsys account")
+        have = {a["id"]: a["pkg"] in pkgs for a in ADDONS}
+        out["google"]["signed_in"] = bool(re.search(r"Account \{name=[^}]*, type=com\.google\}", accounts))
+    else:
+        accounts = ""
+        have = {k: v == "1" for k, v in (p.split("=") for p in kip("addons")[3:].split(",") if "=" in p)}
+    remembered = load_config().get("accounts", {})
+    for a in ADDONS:
+        kip_in = st.get(a["kip"])
+        out[a["id"]] = {"app": bool(have.get(a["id"])), "signed_in": None if kip_in is None else kip_in == "true",
+                        "account": remembered.get(a["id"], {})}
+    # Pocket Casts keeps its account in Android's account list, so the cable can tell whether the app itself is signed in.
+    if how == "usb" and out["pocketcasts"]["app"]:
+        out["pocketcasts"]["app_signed_in"] = "type=au.com.shiftyjelly" in accounts
+    return out
+
+
+def remember_account(addon_id, values):
+    """Keeps the server address and username (never the password) so the settings sheet can show and prefill them."""
+    a = BY_ID[addon_id]
+    keys = [f[0] for f in a["fields"] if f[2] != "password"]
+    c = load_config()
+    c.setdefault("accounts", {})[addon_id] = {("server" if k.endswith("url") else "user"): values.get(k, "").strip() for k in keys}
+    save_config(c)
+
+
+def forget_account(addon_id):
+    c = load_config()
+    if c.get("accounts", {}).pop(addon_id, None) is not None:
+        save_config(c)
+
+
+def start_job(label, values, addons_only=True, addon=None):
+    """Runs setup.sh in the background (one at a time). False if one is already running."""
+    with lock:
+        if run["state"] == "running":
+            return False
+        run.update(state="running", log="", label=label, addon=addon)
+    threading.Thread(target=run_setup, args=(values, addons_only), daemon=True).start()
+    return True
+
+
+def blank():
+    return {k: "" for k in FIELDS}
+
+
+def act(v):
+    """One thing, done straight away: {"ok": bool, "msg": "...", "job": bool}."""
+    what, aid = v.get("do", ""), v.get("id", "")
+    how, _ = link()
+    if not how:
+        return {"ok": False, "msg": "The watch isn't connected. Put it on the cradle, or check that it's on Wi-Fi."}
+    a = BY_ID.get(aid)
+    if what == "install" and a:
+        if how == "usb":  # this Mac downloads it, so the watch needn't be on Wi-Fi
+            ok = start_job("Installing " + a["app"], {**blank(), "addons": aid}, addon=aid)
+            return {"ok": ok, "job": ok, "msg": "Installing %s over the cable" % a["app"] if ok else "Something else is running. Try again when it finishes."}
+        r = kip("addon", aid)
+        return {"ok": r.startswith("ok"), "msg": "Kip is downloading %s from GitHub" % a["app"] if r.startswith("ok") else "Kip couldn't start: " + r}
+    if what == "uninstall" and a:
+        if how != "usb":
+            return {"ok": False, "msg": "Removing an app needs the cable."}
+        r = adb("pm uninstall " + a["pkg"], timeout=60)
+        kip(a["login"])
+        forget_account(aid)
+        return {"ok": "Success" in r, "msg": "%s removed, and Kip signed out of %s" % (a["app"], a["name"]) if "Success" in r else "The watch didn't remove it: " + (r.strip() or "no answer")}
+    if what == "signin" and a:
+        f = {k: str(v.get(k, "")).replace("\r", "").replace("\n", "") for k, _, _, _ in a["fields"]}
+        first, pw = a["fields"][0][0], a["fields"][-1][0]
+        if not f[first].strip() or not f[pw]:
+            return {"ok": False, "msg": "Fill in %s and the password." % a["fields"][0][1].lower()}
+        remember_account(aid, f)
+        if how == "usb" and v.get("app_too") and addon_states(how, parse_kv(kip("status")))[aid]["app"]:
+            # The app's own sign-in taps through its screens on the watch, so it runs as a job; it signs Kip in first.
+            ok = start_job("Signing in to " + a["name"], {**blank(), **f, "addons": aid}, addon=aid)
+            return {"ok": ok, "job": ok, "msg": "Signing Kip and %s in" % a["app"] if ok else "Something else is running. Try again when it finishes."}
+        r = kip(a["login"], ":".join(b64(f[k].strip() if k != pw else f[k]) for k, _, _, _ in a["fields"]))
+        return {"ok": r == "ok", "msg": "Kip is signed in to " + a["name"] if r == "ok" else "%s didn't sign in: %s" % (a["name"], r.replace("failed ", ""))}
+    if what == "signout" and a:
+        r = kip(a["login"])
+        forget_account(aid)
+        return {"ok": r == "ok", "msg": "Kip signed out of " + a["name"] if r == "ok" else "Couldn't sign out: " + r}
+    if what == "open" and a:
+        r = kip("open", "app:" + a["pkg"])
+        return {"ok": r == "ok", "msg": "Opened %s on the watch" % a["app"] if r == "ok" else "Press the watch's button to bring Kip to the front, then try again."}
+    if what == "google":
+        if how != "usb":
+            return {"ok": False, "msg": "Adding a Google account needs the cable."}
+        ok = start_job("Google account", {**blank(), "addons": "google"}, addon="google")
+        return {"ok": ok, "job": ok, "msg": "Sign in on the watch now" if ok else "Something else is running."}
+    if what == "plugin" and aid in {p[0] for p in PLUGINS}:
+        r = kip("plugins", "%s=%s" % (aid, "1" if v.get("on") else "0"))
+        return {"ok": r.startswith("ok"), "msg": "", "plugins": parse_plugins("result=" + r)}
+    if what == "wifi" and v.get("wifi"):
+        r = kip("wifi", b64(v["wifi"]) + ":" + b64(v.get("wifi_password", "")))
+        return {"ok": r == "ok", "msg": "The watch is joining " + v["wifi"] if r == "ok" else "The watch refused: " + r}
+    if what == "token" and v.get("token", "").strip():
+        r = kip("token", b64(v["token"].strip()))
+        return {"ok": r == "ok", "msg": "Muse token saved" if r == "ok" else "Not saved: " + r}
+    if what == "tplink" and v.get("tplink_user"):
+        r = kip("tplink", b64(v["tplink_user"]) + ":" + b64(v.get("tplink_password", "")))
+        return {"ok": r == "ok", "msg": "TP-Link login saved" if r == "ok" else "Not saved: " + r}
+    return {"ok": False, "msg": "Nothing to do."}
 
 
 def parse_scan(text):
@@ -204,9 +311,9 @@ def parse_plugins(text):
 
 
 def installed_addons():
-    """Add-on ids already on the watch."""
+    """Add-on ids already on the watch, and "google" when it has a Google account."""
     pkgs = set(re.findall(r"package:(\S+)", adb("pm list packages")))
-    have = {a[0] for a in ADDONS if a[3] in pkgs}
+    have = {a["id"] for a in ADDONS if a["pkg"] in pkgs}
     if re.search(r"Account \{name=[^}]*, type=com\.google\}", adb("dumpsys account")):
         have.add("google")
     return sorted(have)
@@ -264,123 +371,237 @@ def run_setup(values, addons_only=False):
         run["state"] = "done" if ok else "failed"
 
 
-PAGE = """<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+PAGE = r"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>Kip Hub</title><style>
-:root{color-scheme:light dark;--bg:#faf7f2;--card:#fff;--ink:#2a2520;--soft:#756c62;--line:#e2dad0;--go:#b9581a;--on:#fff}
-@media(prefers-color-scheme:dark){:root{--bg:#171411;--card:#221e1a;--ink:#f3ece4;--soft:#a89d91;--line:#3a332c;--go:#f09a55;--on:#1c120a}}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,system-ui,sans-serif}
-main{max-width:460px;margin:40px auto;padding:0 20px}h1{font-size:26px;margin:0 0 4px}p{color:var(--soft);margin:0 0 20px}
-form,#out{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:22px}
-label{display:block;font-weight:600;margin:16px 0 6px}label:first-child{margin-top:0}small{display:block;color:var(--soft);margin-top:6px}
-input,select{width:100%;font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--ink)}
-button{font:inherit;cursor:pointer}.pw{position:relative}.pw input{padding-right:68px}.pw button{position:absolute;right:4px;top:4px;bottom:4px;min-width:56px;border:0;border-radius:7px;background:none;color:var(--go);font-size:14px;font-weight:600}.go{width:100%;margin-top:22px;padding:12px;border:0;border-radius:10px;background:var(--go);color:var(--on);font-weight:650}
-.alt{background:none;color:var(--go);border:1px solid var(--go);margin-top:10px}.done{opacity:.6}.go:disabled{opacity:.5;cursor:default}.link{border:0;background:none;color:var(--go);padding:6px 0}fieldset{border:0;padding:0;margin:20px 0 0}legend{font-weight:600;padding:0;margin-bottom:2px}
-.pl{display:flex;gap:12px;align-items:flex-start;font-weight:400;margin:0;padding:9px 0;border-bottom:1px solid var(--line);cursor:pointer}.pl input{width:18px;height:18px;margin:3px 0 0;accent-color:var(--go);flex:none}.pl b{font-weight:600}.pl small{margin:0}
-#tplink{padding:10px 0 14px 30px;border-bottom:1px solid var(--line)}#todo ul{margin:6px 0 0;padding-left:20px}#todo li{margin:4px 0}
-pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.55 ui-monospace,Menlo,monospace;margin:12px 0 0}:focus-visible{outline:2px solid var(--go);outline-offset:2px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 22px;margin-bottom:16px}.card b{font-weight:650}.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;background:#999}.dot.usb,.dot.wifi{background:#3a9a4a}
-.tag{display:inline-block;font-size:12px;font-weight:600;color:var(--soft);border:1px solid var(--line);border-radius:6px;padding:0 6px;margin-left:6px;vertical-align:1px}.facts{color:var(--soft);font-size:14px;margin-top:4px}.sync{width:100%;border-collapse:collapse;margin-top:6px;font-size:14px}.sync td{padding:3px 0}.sync td+td{text-align:right;color:var(--soft)}
-</style><main><h1>Kip Hub</h1><p>Set up the watch, or come back any time to change its settings, logins and add-ons. What you type goes straight to the watch and isn't saved on this computer.</p>
-<section class="card" aria-live="polite"><div><span class="dot" id="ldot"></span><b id="lname">Looking for the watch…</b></div><div class="facts" id="facts"></div></section>
-<section class="card" id="listen" hidden><b>Listening</b><table class="sync"></table><div class="facts" id="dl"></div></section>
-<form id="f" autocomplete="off"><label for="wifi">Wi-Fi network</label><select id="wifi"><option value="">Looking for networks…</option></select>
-<button type="button" class="link" id="again">Look again</button>
-<div id="other" hidden><label for="name">Network name</label><input id="name" autocapitalize="off" spellcheck="false"></div>
-<label for="wifi_password">Wi-Fi password</label><input id="wifi_password" type="password" autocomplete="off">
-<label for="token">Muse SDK token</label><input id="token" type="password" autocomplete="off"><small>From gadgets.muse.ai, under SDK tokens.</small>
-<fieldset><legend>Plugins</legend><div id="plugins"></div><small>You can change these later on the watch: swipe up &gt; Plugins.</small></fieldset>
-<div id="tplink" hidden><label for="tplink_user">TP-Link ID email (optional)</label><input id="tplink_user" autocomplete="off" autocapitalize="off" spellcheck="false">
-<label for="tplink_password">TP-Link ID password (optional)</label><input id="tplink_password" type="password" autocomplete="off"><small>This is the email and password you use to sign in to the Kasa app on your phone (or the Tapo app, which uses the same TP-Link ID). To see which email it is, open Kasa and tap Me. If you've forgotten the password, sign out of Kasa and tap Forgot Password on its sign-in screen. You only need this to control the lights away from home; on home Wi-Fi they work without it.</small></div>
-<fieldset><legend>Add-ons</legend><div id="addons"></div>
-<div id="jf" hidden><label for="jf_url">Jellyfin server address <span class="tag">Needs the cable</span></label><input id="jf_url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="http://nas:8096">
-<label for="jf_user">Jellyfin username</label><input id="jf_user" autocomplete="off" autocapitalize="off" spellcheck="false">
-<label for="jf_password">Jellyfin password</label><input id="jf_password" type="password" autocomplete="off"><small>Setup signs Jellify in for you, so you never use its sign-in screen on the watch. Use the address the watch can reach: your NAS's Tailscale name works at home and away.</small></div>
-<div id="abs" hidden><label for="abs_url">Audiobookshelf server address <span class="tag">Needs the cable</span></label><input id="abs_url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="http://nas:13378">
-<label for="abs_user">Audiobookshelf username</label><input id="abs_user" autocomplete="off" autocapitalize="off" spellcheck="false">
-<label for="abs_password">Audiobookshelf password</label><input id="abs_password" type="password" autocomplete="off"><small>The hub signs Audiobookshelf in on the watch for you.</small></div>
-<div id="pc" hidden><label for="pc_email">Pocket Casts email (optional) <span class="tag">Needs the cable</span></label><input id="pc_email" type="email" autocomplete="off" autocapitalize="off" spellcheck="false">
-<label for="pc_password">Pocket Casts password</label><input id="pc_password" type="password" autocomplete="off"><small>Pocket Casts plays without an account; signing in brings your subscriptions. Email accounts only, not "Sign in with Google".</small></div><small>You can add these any time later: open this window again and press Install add-ons.</small></fieldset>
-<button type="button" class="go" id="save">Save changes</button><small id="savehint">Sends only what you filled in. Works over the cable or Wi-Fi; app sign-ins need the cable.</small>
-<button type="button" class="go alt" id="addonly" hidden>Install add-ons only</button>
-<button class="go alt" id="go">Full setup <span class="tag">Needs the cable</span></button><small>For a new or reset watch: installs Kip, makes it the device owner, and pairs Muse.</small></form>
-<section id="out" hidden><strong id="status" role="status">Setting up…</strong><div id="todo" hidden><p></p><strong>Still to do for your plugins</strong><ul></ul></div><pre id="log"></pre><button class="go" id="back" hidden>Back</button></section>
+:root{color-scheme:light dark;--bg:#f6f2ec;--side:#efe9e1;--card:#fff;--ink:#2a2520;--soft:#7a7066;--line:#e4dcd2;--go:#c4601f;--on:#fff;--ok:#2f9a55;--warn:#c98a12;--bad:#c9412f;--shadow:0 1px 2px rgba(60,40,20,.06),0 8px 24px rgba(60,40,20,.06)}
+@media(prefers-color-scheme:dark){:root{--bg:#161310;--side:#1c1814;--card:#221e1a;--ink:#f3ece4;--soft:#a89d91;--line:#372f28;--go:#f09a55;--on:#1c120a;--ok:#5cc983;--warn:#e9b44c;--bad:#ff7a66;--shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.25)}}
+*{box-sizing:border-box}html,body{height:100%}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,system-ui,sans-serif;display:flex}
+button{font:inherit;cursor:pointer;color:inherit}button:disabled{cursor:default;opacity:.45}:focus-visible{outline:2px solid var(--go);outline-offset:2px}
+svg{flex:none}
+aside{width:250px;flex:none;background:var(--side);border-right:1px solid var(--line);padding:22px 16px;display:flex;flex-direction:column;gap:18px;position:sticky;top:0;height:100vh}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px;padding:0 6px}.brand img{width:34px;height:34px;border-radius:50%}
+.watch{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;text-align:center;box-shadow:var(--shadow)}
+.face{position:relative;width:118px;height:118px;margin:0 auto 10px}.face svg{position:absolute;inset:0}.face .mid{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.face b{font-size:26px;font-weight:700;letter-spacing:-.5px}.face small{color:var(--soft);font-size:12px}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;padding:3px 10px;border-radius:99px;background:var(--bg);border:1px solid var(--line)}
+.pill i{width:8px;height:8px;border-radius:50%;background:#999}.pill.usb i,.pill.wifi i{background:var(--ok);box-shadow:0 0 0 3px color-mix(in srgb,var(--ok) 25%,transparent)}
+.facts{color:var(--soft);font-size:12.5px;margin-top:8px;line-height:1.6}
+nav{display:flex;flex-direction:column;gap:2px}nav button{display:flex;align-items:center;gap:10px;border:0;background:none;padding:9px 10px;border-radius:9px;text-align:left;font-weight:550}
+nav button:hover{background:color-mix(in srgb,var(--ink) 6%,transparent)}nav button[aria-current=page]{background:var(--card);box-shadow:var(--shadow);color:var(--go)}
+nav .n{margin-left:auto;font-size:12px;color:var(--soft);font-weight:600}
+.foot{margin-top:auto;color:var(--soft);font-size:12px;padding:0 6px}
+main{flex:1;min-width:0;padding:34px 40px 120px;max-width:1040px}
+h1{font-size:28px;margin:0;letter-spacing:-.4px}h2{font-size:17px;margin:28px 0 10px}.lede{color:var(--soft);margin:4px 0 22px;max-width:640px}
+.banner{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 16px;margin-bottom:22px;box-shadow:var(--shadow)}
+.banner .t{flex:1}.banner b{display:block}.banner span{color:var(--soft);font-size:13.5px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(290px,1fr));gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:12px;position:relative;transition:transform .15s,box-shadow .15s}
+.card:hover{transform:translateY(-2px)}.card.off .icon{filter:saturate(.35);opacity:.75}
+.top{display:flex;gap:14px;align-items:flex-start}.icon{width:58px;height:58px;border-radius:16px;display:grid;place-items:center;color:#fff;box-shadow:inset 0 -2px 0 rgba(0,0,0,.12),0 6px 14px -6px var(--c1)}
+.top .t{flex:1;min-width:0}.top b{font-size:17px;display:block}.top small{color:var(--soft);font-size:13px}
+.gear{width:36px;height:36px;border-radius:10px;border:1px solid var(--line);background:none;display:grid;place-items:center;color:var(--soft)}.gear:hover{color:var(--go);border-color:var(--go)}.gear:hover svg{transform:rotate(60deg)}.gear svg{transition:transform .3s}
+.what{color:var(--soft);font-size:13.5px;margin:0;flex:1}
+.chips{display:flex;flex-wrap:wrap;gap:6px}.chip{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;padding:2px 9px;border-radius:99px;border:1px solid var(--line);color:var(--soft)}
+.chip.ok{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 40%,transparent);background:color-mix(in srgb,var(--ok) 9%,transparent)}
+.chip.warn{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 45%,transparent);background:color-mix(in srgb,var(--warn) 9%,transparent);cursor:pointer}
+.row{display:flex;gap:8px;align-items:center}
+.btn{white-space:nowrap;border:0;border-radius:10px;padding:9px 16px;font-weight:650;background:var(--go);color:var(--on)}.btn.ghost{background:none;border:1px solid var(--line);color:var(--ink)}.btn.danger{background:none;border:1px solid var(--line);color:var(--bad)}
+.btn.danger:hover:not(:disabled){border-color:var(--bad)}.btn.wide{width:100%}.btn.link{background:none;color:var(--go);padding:9px 4px}
+.busy{position:absolute;left:0;right:0;bottom:0;height:3px;border-radius:0 0 18px 18px;overflow:hidden}.busy::after{content:"";position:absolute;inset:0;width:40%;background:var(--go);animation:slide 1.2s ease-in-out infinite}
+@keyframes slide{from{transform:translateX(-100%)}to{transform:translateX(260%)}}
+.spin{width:14px;height:14px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:r .8s linear infinite;display:inline-block}@keyframes r{to{transform:rotate(1turn)}}
+.need{font-size:12px;color:var(--soft)}
+.switch{position:relative;width:44px;height:26px;flex:none}.switch input{opacity:0;position:absolute;inset:0;margin:0;cursor:pointer;z-index:1}.switch span{position:absolute;inset:0;border-radius:99px;background:var(--line);transition:.2s}
+.switch span::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:.2s}.switch input:checked+span{background:var(--ok)}.switch input:checked+span::after{transform:translateX(18px)}
+.switch input:disabled+span{opacity:.5}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:20px 22px;box-shadow:var(--shadow);margin-bottom:16px}
+label{display:block;font-weight:600;margin:14px 0 6px;font-size:14px}label:first-child{margin-top:0}.hint{display:block;color:var(--soft);font-size:12.5px;margin-top:6px}
+input,select{width:100%;font:inherit;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}input:disabled,select:disabled{opacity:.55}
+.pw{position:relative}.pw input{padding-right:64px}.pw button{position:absolute;right:4px;top:4px;bottom:4px;border:0;border-radius:7px;background:none;color:var(--go);font-size:13px;font-weight:600;padding:0 10px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:16px}@media(max-width:900px){.two{grid-template-columns:1fr}}
+table{width:100%;border-collapse:collapse}td{padding:9px 0;border-bottom:1px solid var(--line)}td+td{text-align:right;color:var(--soft)}tr:last-child td{border:0}
+dialog{border:0;padding:0;border-radius:22px;width:min(480px,94vw);background:var(--card);color:var(--ink);box-shadow:0 30px 80px rgba(0,0,0,.35)}
+dialog::backdrop{background:rgba(20,14,8,.45);backdrop-filter:blur(3px)}dialog[open]{animation:pop .18s ease-out}@keyframes pop{from{transform:translateY(10px) scale(.98);opacity:0}}
+.dh{display:flex;gap:14px;align-items:center;padding:22px 22px 0}.dh .icon{width:52px;height:52px;border-radius:14px}.dh b{font-size:19px;display:block}.dh small{color:var(--soft)}.x{margin-left:auto;border:0;background:none;font-size:22px;color:var(--soft);width:36px;height:36px;border-radius:9px}
+.db{padding:6px 22px 22px}.db h3{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--soft);margin:20px 0 8px}
+.state{display:flex;gap:10px;align-items:center;padding:11px 13px;border-radius:12px;background:var(--bg);font-size:14px}.state .d{width:10px;height:10px;border-radius:50%;background:var(--line);flex:none}.state.ok .d{background:var(--ok)}.state.warn .d{background:var(--warn)}
+.check{display:flex;gap:9px;align-items:flex-start;font-weight:500;font-size:13.5px;margin:12px 0 0}.check input{width:16px;height:16px;margin:2px 0 0;accent-color:var(--go);flex:none}
+.meta{font-size:12.5px;color:var(--soft);display:grid;grid-template-columns:auto 1fr;gap:4px 14px}.meta span:nth-child(odd){font-weight:600}
+#dock{position:fixed;right:22px;bottom:22px;width:min(420px,calc(100vw - 44px));display:flex;flex-direction:column;gap:10px;z-index:5}
+.toast{background:var(--ink);color:var(--bg);padding:11px 15px;border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.25);font-size:14px;animation:pop .2s}.toast.bad{background:var(--bad);color:#fff}
+#job{background:var(--card);border:1px solid var(--line);border-radius:16px;box-shadow:0 16px 40px rgba(0,0,0,.2);overflow:hidden}
+#job header{display:flex;gap:10px;align-items:center;padding:12px 14px;cursor:pointer}#job header b{flex:1}#job pre{margin:0;max-height:220px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.55 ui-monospace,Menlo,monospace;padding:0 14px 14px;color:var(--soft)}
+#job.small pre{display:none}#job .say{padding:0 14px 12px;font-weight:600;color:var(--go)}
+.empty{color:var(--soft);text-align:center;padding:40px}
+[hidden]{display:none!important}
+</style>
+<aside><div class="brand"><img id="kipimg" src="kip.png" alt="" onerror="this.remove()">Kip Hub</div>
+<div class="watch" aria-live="polite"><div class="face"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" fill="none" stroke="var(--line)" stroke-width="8"/><circle id="ring" cx="60" cy="60" r="52" fill="none" stroke="var(--ok)" stroke-width="8" stroke-linecap="round" stroke-dasharray="0 327" transform="rotate(-90 60 60)"/></svg>
+<div class="mid"><b id="batt">–</b><small id="battl">battery</small></div></div>
+<span class="pill" id="pill"><i></i><span id="lname">Looking…</span></span><div class="facts" id="facts"></div></div>
+<nav aria-label="Sections">
+<button data-p="addons"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><path d="M17.5 14v7M14 17.5h7"/></svg>Add-ons<span class="n" id="n_addons"></span></button>
+<button data-p="plugins"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"/></svg>Plugins<span class="n" id="n_plugins"></span></button>
+<button data-p="listening"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1v-6h3zM3 19a2 2 0 0 0 2 2h1v-6H3z"/></svg>Listening</button>
+<button data-p="watch"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="6"/><path d="M9 6.5 9.5 2h5l.5 4.5M9 17.5 9.5 22h5l.5-4.5M12 10v2l1 1"/></svg>Watch &amp; setup</button>
+</nav><div class="foot">Passwords go straight to the watch and are never saved on this Mac. Kip keeps only each service's token.</div></aside>
+<main>
+<section id="p_addons" hidden><h1>Add-ons</h1><p class="lede">Apps and accounts for your watch. Install one, then use its gear to sign in: Kip signs in for you, so you never type on the watch.</p>
+<div class="banner" id="scan"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--go)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v6M8 8h8v5a4 4 0 0 1-8 0zM12 17v5"/></svg><div class="t"><b id="scant">Looking for the watch…</b><span id="scans"></span></div><button class="btn ghost" id="rescan">Check again</button></div>
+<div class="grid" id="addons"></div></section>
+<section id="p_plugins" hidden><h1>Plugins</h1><p class="lede">What Kip does on the watch. Switches take effect right away, over the cable or Wi-Fi.</p><div class="grid" id="plugins"></div></section>
+<section id="p_listening" hidden><h1>Listening</h1><p class="lede">What Kip has synced from your add-ons, and what's downloaded on the watch.</p>
+<div class="panel"><table id="sync"></table></div><div class="panel"><table id="dl"></table></div></section>
+<section id="p_watch" hidden><h1>Watch &amp; setup</h1><p class="lede">Wi-Fi, your Muse token and the first-time setup. Each part saves on its own.</p>
+<div class="two"><div class="panel"><b>Wi-Fi</b><label for="wifi">Network</label><select id="wifi"><option value="">Looking for networks…</option></select>
+<button type="button" class="btn link" id="again">Look again</button><div id="other" hidden><label for="name">Network name</label><input id="name" autocapitalize="off" spellcheck="false"></div>
+<label for="wifi_password">Password</label><input id="wifi_password" type="password" autocomplete="off"><div class="row" style="margin-top:14px"><button class="btn" id="joinwifi">Join</button></div></div>
+<div class="panel"><b>Muse</b><label for="token">Muse SDK token</label><input id="token" type="password" autocomplete="off"><span class="hint">From gadgets.muse.ai, under SDK tokens.</span>
+<div class="row" style="margin-top:14px"><button class="btn" id="savetoken">Save token</button></div></div>
+<div class="panel"><b>Google account</b> <span class="need">· needs the cable</span><p class="what" style="margin:6px 0 12px">For Play Store apps. None of the add-ons need it, and Google's sign-in page may not load on the watch.</p>
+<div class="state" id="gstate"><i class="d"></i><span>Not checked</span></div><div class="row" style="margin-top:12px"><button class="btn ghost" id="google">Sign in on the watch</button></div></div>
+<div class="panel"><b>Full setup</b> <span class="need">· needs the cable</span><p class="what" style="margin:6px 0 12px">For a new or reset watch: installs Kip, makes it the device owner, joins the Wi-Fi above, saves the token and pairs Muse.</p>
+<button class="btn" id="full">Run full setup</button></div></div></section>
+</main>
+<dialog id="sheet"><div class="dh"><div class="icon" id="s_icon"></div><div><b id="s_name"></b><small id="s_kind"></small></div><button class="x" id="s_x" aria-label="Close">×</button></div>
+<div class="db"><div class="state" id="s_state"><i class="d"></i><span></span></div>
+<h3>Sign in</h3><form id="s_form" autocomplete="off"></form>
+<h3>About</h3><p class="what" id="s_what"></p><div class="meta" id="s_meta" style="margin-top:10px"></div>
+<div class="row" style="margin-top:16px"><button class="btn ghost" id="s_open">Open on the watch</button><span style="flex:1"></span><button class="btn link" id="s_out">Sign Kip out</button></div></div></dialog>
+<dialog id="ask"><div class="db" style="padding-top:22px"><b id="a_t" style="font-size:18px"></b><p class="what" id="a_b" style="margin:8px 0 18px"></p><div class="row" style="justify-content:flex-end"><button class="btn ghost" id="a_no">Cancel</button><button class="btn" id="a_yes"></button></div></div></dialog>
+<div id="dock"><div id="job" hidden><header><span class="spin" id="jspin"></span><b id="jt"></b><span class="need" id="jtoggle">Details</span></header><div class="say" id="jsay" hidden></div><pre id="jlog"></pre></div></div>
 <script>
-const P=__PLUGINS__,$=i=>document.getElementById(i),K="__KEY__",api=(p,o)=>fetch("/"+K+"/"+p,o).then(r=>r.json());
-const A=__ADDONS__,abox=id=>$("a_"+id);const box=id=>$("p_"+id);let touched=false;
-for(const[id,name,what]of A){const l=document.createElement("label"),c=document.createElement("input"),s=document.createElement("span"),b=document.createElement("b"),t=document.createElement("small");
- l.className="pl";l.id="al_"+id;c.type="checkbox";c.id="a_"+id;b.textContent=name;t.textContent=what;s.append(b,t);l.append(c,s);$("addons").append(l)}
-const chosen=()=>{const c=A.map(a=>a[0]).filter(id=>abox(id).checked&&!abox(id).disabled);for(const[id,,key]of LOGINS)if($(key).value.trim()&&!c.includes(id))c.push(id);return c};
-const LOGINS=[["jellify","jf","jf_url",["jf_url","jf_user","jf_password"]],["audiobookshelf","abs","abs_url",["abs_url","abs_user","abs_password"]],["pocketcasts","pc","pc_email",["pc_email","pc_password"]]];
-function jf(){for(const[id,div]of LOGINS)$(div).hidden=!abox(id).checked}
-for(const[id,div]of LOGINS){$("al_"+id).after($(div));abox(id).addEventListener("change",jf)}
-const loginVals=()=>{const o={};for(const[,,,ks]of LOGINS)for(const k of ks)o[k]=k.endsWith("url")||k.endsWith("email")?$(k).value.trim():$(k).value;return o};
-for(const[id,name,what]of P){const l=document.createElement("label"),c=document.createElement("input"),s=document.createElement("span"),b=document.createElement("b"),t=document.createElement("small");
- l.className="pl";c.type="checkbox";c.id="p_"+id;c.checked=true;c.onchange=()=>{touched=true;lights()};b.textContent=name;t.textContent=what;s.append(b,t);l.append(c,s);$("plugins").append(l);if(id==="lights")$("plugins").append($("tplink"))}
-function lights(){$("tplink").hidden=!box("lights").checked}lights();
-async function look(){const s=$("wifi");s.replaceChildren(new Option("Looking for networks…",""));$("again").disabled=true;
- let r={watch:false,networks:[]};try{r=await api("networks")}catch(e){}$("again").disabled=false;
- if(!touched)for(const[id]of P)if(id in(r.plugins||{}))box(id).checked=r.plugins[id];lights();
- for(const[id]of A){const have=(r.addons||[]).includes(id);abox(id).disabled=have;if(have)abox(id).checked=true;$("al_"+id).classList.toggle("done",have);if(have)$("al_"+id).querySelector("small").textContent="Already on the watch"}
- $("addonly").hidden=!r.kip;jf();
- s.replaceChildren(new Option(r.watch?"Choose a network":"Watch not found. Check the cradle","") );
- for(const n of r.networks){const o=new Option(n.name+(n.supported?(n.secure?"":" (open)"):" (needs a username, join on the watch)"),n.name);o.disabled=!n.supported;s.add(o)}
- s.add(new Option("Other network…","\\u0000"));pick()}
-function pick(){$("other").hidden=$("wifi").value!=="\\u0000"}
-for(const i of document.querySelectorAll("input[type=password]")){const w=document.createElement("div"),b=document.createElement("button"),n=document.querySelector("label[for="+i.id+"]").textContent;
- w.className="pw";i.replaceWith(w);b.type="button";i.autocapitalize="off";i.spellcheck=false;
- const set=s=>{i.type=s?"text":"password";b.textContent=s?"Hide":"Show";b.setAttribute("aria-label",(s?"Hide ":"Show ")+n)};
- b.onclick=()=>set(i.type==="password");set(false);w.append(i,b)}
-$("wifi").onchange=pick;$("again").onclick=look;
-$("addonly").onclick=async()=>{if(!chosen().length){alert("Choose an add-on first.");return}
- if(linkNow==="wifi"){$("save").click();return}
- const b={addons:chosen().join(","),addons_only:true,...loginVals()};
- try{await api("start",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)})}catch(e){alert("The setup window lost its connection. Open it again.");return}
- $("f").hidden=true;$("out").hidden=false;$("back").hidden=true;$("status").textContent="Installing add-ons…";poll()};
-$("f").onsubmit=async e=>{e.preventDefault();const b={wifi:$("wifi").value==="\\u0000"?$("name").value:$("wifi").value};
- for(const k of["wifi_password","token","tplink_user","tplink_password"])b[k]=$(k).value;
- b.plugins=P.map(([id])=>id+"="+(box(id).checked?1:0)).join(",");b.addons=chosen().join(",");Object.assign(b,loginVals());if(!box("lights").checked)b.tplink_user=b.tplink_password="";
- if(!b.wifi&&!confirm("No Wi-Fi network chosen. Continue without one?"))return;
- $("go").disabled=true;try{await api("start",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)})}catch(e){$("go").disabled=false;alert("The setup window lost its connection. Open it again.");return}
- $("go").disabled=false;$("f").hidden=true;$("out").hidden=false;$("back").hidden=true;$("status").textContent="Setting up…";poll()};
-function ago(ms){ms=+ms;if(ms<0)return"not signed in";if(!ms)return"not yet";const m=Math.round((Date.now()-ms)/60000);
- return m<1?"just now":m<60?m+" min ago":m<1440?Math.round(m/60)+" h ago":Math.round(m/1440)+" days ago"}
-function showListening(l){const box=$("listen");if(!("music" in l)){box.hidden=true;return}box.hidden=false;
- const t=box.querySelector("table");t.textContent="";
- for(const [k,n] of [["music","Jellyfin"],["books","Audiobookshelf"],["podcasts","Pocket Casts"]]){const tr=t.insertRow();tr.insertCell().textContent=n;tr.insertCell().textContent="synced "+ago(l[k]).replace("synced not","not")}
- const bits=[(l.episodes||0)+" episodes on the watch ("+(l.mb||0)+" MB)","auto-download "+(+l.auto?l.auto+" shows":"off")+(l.upnext==="true"?" + Up Next":""),
-  "keeps "+(l.keep||2)+" per show"+(l.wifionly==="true"?", Wi-Fi only":""),"last checked "+ago(l.checked)];
- if(l.last)bits.push("last played: "+l.last+" ("+ago(l.lastat)+")");$("dl").textContent=bits.join(" · ")}
-async function poll(){let r;try{r=await api("progress")}catch(e){$("status").textContent="The setup window was closed.";return}
- $("log").textContent=r.log.trim();if(r.state==="running"){if(/Waiting for the Muse app/.test(r.log))$("status").textContent="Now add the watch in the Muse app";
- if(/Sign in to your Google account on the watch now/.test(r.log)&&!/Signed in to Google/.test(r.log.split("Sign in to your Google")[1]||""))$("status").textContent="Now sign in to Google on the watch";
- if(/Tap Install on the watch/.test(r.log)&&!/Pocket Casts installed/.test(r.log))$("status").textContent="Now tap Install on the watch";return setTimeout(poll,1000)}
- $("status").textContent=r.state==="done"?"Finished":"Setup stopped. The last lines say why.";$("back").hidden=r.state==="done";
- const todo=P.filter(p=>box(p[0]).checked&&p[3]);$("todo").hidden=r.state!=="done"||!todo.length;$("todo").querySelector("ul").replaceChildren(...todo.map(p=>{const l=document.createElement("li");l.textContent=p[1]+": "+p[3];return l}));
- if(r.state==="done")for(const k of["wifi_password","token","tplink_password","jf_password","abs_password","pc_password"])$(k).value=""}
-$("back").onclick=()=>{$("out").hidden=true;$("f").hidden=false};
-let linkNow=null;
-async function hub(){let r;try{r=await api("hub")}catch(e){$("lname").textContent="The hub was closed. Open it again.";return}
- const st=r.status||{};linkNow=r.link;$("ldot").className="dot "+(r.link||"");
- $("lname").textContent=r.link==="usb"?"Connected by cable":r.link==="wifi"?"Connected over Wi-Fi ("+r.host+")":r.remembered?"Watch not found. Is it on and on Wi-Fi?":"Watch not found. Put it on the cradle for the first setup.";
- showListening(r.listening||{});
- $("facts").textContent=r.link?["Battery "+(st.battery||"?")+"%"+(st.charging==="true"?", charging":""),"build "+(st.build||"?"),"Muse "+(st.muse||"?").toLowerCase(),st.wifi==="true"?"on Wi-Fi":"no Wi-Fi"].join(" · "):"";
- const usb=r.link==="usb";$("go").disabled=!usb;for(const[,,,ks]of LOGINS)for(const k of ks)$(k).disabled=!usb;$("save").disabled=!r.link;
- $("addonly").hidden=!r.link;
- for(const[id]of A){if(id==="google")continue;const have=!!(r.addons||{})[id];if(have){abox(id).disabled=true;abox(id).checked=true;$("al_"+id).classList.add("done");$("al_"+id).querySelector("small").textContent="Already on the watch"}}
- if(!usb){abox("google").disabled=true;$("al_google").querySelector("small").textContent="Needs the cable"}
- setTimeout(hub,6000)}
-$("save").onclick=async()=>{const b={wifi:$("wifi").value==="\\u0000"?$("name").value:$("wifi").value};
- for(const k of["wifi_password","token","tplink_user","tplink_password"])b[k]=$(k).value;
- b.plugins=P.map(([id])=>id+"="+(box(id).checked?1:0)).join(",");if(!box("lights").checked)b.tplink_user=b.tplink_password="";
- b.addons=chosen().filter(a=>a!=="google").join(",");
- for(const k of["jf_url","jf_user","abs_url","abs_user","pc_email"])b[k]=$(k).value.trim();for(const k of["jf_password","abs_password","pc_password"])b[k]=$(k).value;
- $("save").disabled=true;let r;try{r=await api("save",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)})}catch(e){r={log:"The hub lost its connection."}}
- $("save").disabled=false;for(const k of["wifi_password","token","tplink_password"])$(k).value="";
- // App sign-ins run on the watch through setup, so Save starts that too when any are filled in and the cable is on.
- if(linkNow==="usb"&&LOGINS.some(([,,key])=>$(key).value.trim())){$("addonly").click();return}
- alert(r.log)};
-look();hub();
-</script></main></html>"""
+const $=i=>document.getElementById(i),K="__KEY__",P=__PLUGINS__,A=__ADDONS__;
+const api=(p,o)=>fetch("/"+K+"/"+p,o).then(r=>r.json()),post=(p,b)=>api(p,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)});
+const el=(t,a={},...kids)=>{const e=document.createElement(t);for(const[k,v]of Object.entries(a))k==="class"?e.className=v:k.startsWith("on")?e[k]=v:e.setAttribute(k,v);e.append(...kids.filter(x=>x!=null));return e};
+const svg=s=>{const t=document.createElement("template");t.innerHTML=s.trim();return t.content.firstChild};
+const I=d=>'<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+d+'</svg>';
+const ICON={jellify:I('<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>'),
+ audiobookshelf:I('<path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2zM22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/>'),
+ pocketcasts:I('<circle cx="12" cy="11" r="2"/><path d="M8.6 14.4a5 5 0 1 1 6.8 0M5.8 17.2a9 9 0 1 1 12.4 0M12 13v8"/>'),
+ signal:I('<path d="M21 12a8 8 0 0 1-11.8 7L4 20l1.1-4.6A8 8 0 1 1 21 12z"/>'),whatsapp:I('<path d="M21 11.5a8.4 8.4 0 0 1-12.3 7.5L3 21l2-5.6A8.4 8.4 0 1 1 21 11.5z"/><path d="M9 9.5c.5 2.5 2.5 4.5 5 5"/>'),
+ twofa:I('<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'),lights:I('<path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/>'),
+ listening:I('<path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1v-6h3zM3 19a2 2 0 0 0 2 2h1v-6H3z"/>'),timers:I('<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M9 2h6"/>')};
+const TINT={jellify:["#8a4dff","#2c9cff"],audiobookshelf:["#ff7a3d","#f5b240"],pocketcasts:["#f43e37","#ff6b8a"],signal:["#3a76f0","#5b95ff"],whatsapp:["#1fae5b","#3fd17f"],twofa:["#5c6470","#8b95a3"],lights:["#f0a020","#ffd04d"],listening:["#e0479e","#ff7ab8"],timers:["#1b9aaa","#40c4d0"]};
+const GEAR='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
+const tile=(id,big)=>{const[c1,c2]=TINT[id]||["#888","#aaa"],d=el("div",{class:"icon",style:`background:linear-gradient(135deg,${c1},${c2});--c1:${c1}`});d.append(svg(ICON[id]));return d};
+let H={link:null,addons:{},plugins:{},status:{},listening:{}},pending={},job=null,openId=null,page=null;
+function toast(msg,bad){if(!msg)return;const t=el("div",{class:"toast"+(bad?" bad":"")},msg);$("dock").prepend(t);setTimeout(()=>t.remove(),bad?7000:4000)}
+function ask(title,body,yes){return new Promise(res=>{$("a_t").textContent=title;$("a_b").textContent=body;$("a_yes").textContent=yes;const d=$("ask");
+ $("a_yes").onclick=()=>{d.close();res(true)};$("a_no").onclick=()=>{d.close();res(false)};d.onclose=()=>res(false);d.showModal()})}
+async function act(b){let r;try{r=await post("act",b)}catch(e){r={ok:false,msg:"The hub was closed. Open Kip Hub again."}}
+ if(r.job)watchJob();else toast(r.msg,!r.ok);return r}
+// --- pages
+function go(p){page=p;for(const s of document.querySelectorAll("main>section"))s.hidden=s.id!=="p_"+p;for(const b of document.querySelectorAll("nav button"))b.toggleAttribute("aria-current",b.dataset.p===p),b.dataset.p===p&&b.setAttribute("aria-current","page");
+ if(p==="watch"&&!looked)look();history.replaceState(null,"","#"+p)}
+for(const b of document.querySelectorAll("nav button"))b.onclick=()=>go(b.dataset.p);
+// --- add-on cards
+function addonView(a){const s=H.addons[a.id]||{},usb=H.link==="usb",busy=pending[a.id]||(job&&job.addon===a.id&&job.state==="running");
+ const chips=[];if(!H.link)chips.push(el("span",{class:"chip"},"Watch not connected"));
+ else{chips.push(s.app?el("span",{class:"chip ok"},"✓ On the watch"):el("span",{class:"chip"},"Not installed"));
+  if(s.signed_in===true)chips.push(el("span",{class:"chip ok"},"✓ Signed in"+(s.account&&s.account.user?" as "+s.account.user:"")));
+  else if(s.signed_in===false&&s.app)chips.push(el("span",{class:"chip warn",onclick:()=>sheet(a.id)},"Sign in needed"));
+  if(s.app_signed_in===false)chips.push(el("span",{class:"chip warn",onclick:()=>sheet(a.id)},"App not signed in"))}
+ const main=busy?el("button",{class:"btn ghost",disabled:""},el("span",{class:"spin"})," ",pending[a.id]||(job&&job.label?job.label.split(" ")[0]+"…":"Working…"))
+  :s.app?el("button",{class:"btn danger",onclick:()=>uninstall(a)},"Uninstall"):el("button",{class:"btn",onclick:()=>install(a)},"Install");
+ if(!H.link||(s.app&&!usb&&!busy))main.disabled=true;
+ const need=s.app&&H.link&&!usb?el("span",{class:"need"},"Uninstall needs the cable"):null;
+ const gear=el("button",{class:"gear","aria-label":a.name+" settings",title:"Settings and sign-in",onclick:()=>sheet(a.id)});gear.append(svg(GEAR));
+ const c=el("article",{class:"card"+(s.app||s.signed_in?"":" off")},el("div",{class:"top"},tile(a.id),el("div",{class:"t"},el("b",{},a.name),el("small",{},a.kind+" · "+a.app+" app")),gear),
+  el("p",{class:"what"},a.what),el("div",{class:"chips"},...chips),el("div",{class:"row"},main,need));
+ if(busy)c.append(el("div",{class:"busy"}));return c}
+function renderAddons(){$("addons").replaceChildren(...A.map(addonView));
+ const on=A.filter(a=>(H.addons[a.id]||{}).app).length,inn=A.filter(a=>(H.addons[a.id]||{}).signed_in).length;$("n_addons").textContent=H.link?on+"/"+A.length:"";
+ $("scant").textContent=H.link==="usb"?"Checked over the cable":H.link==="wifi"?"Checked over Wi-Fi":"Watch not found";
+ $("scans").textContent=H.link?`${on} of ${A.length} installed, ${inn} signed in. `+(H.link==="usb"?"The hub looked at the watch's apps and accounts itself.":"Plug in the cable to uninstall, or to sign the apps themselves in."):(H.remembered?"Is the watch on and on Wi-Fi? Or put it on the cradle.":"Put the watch on the cradle and plug it straight into this Mac.");
+ if(openId)fillState(openId)}
+async function install(a){pending[a.id]="Installing…";renderAddons();const r=await act({do:"install",id:a.id});
+ if(!r.ok){delete pending[a.id];renderAddons();return}
+ if(r.job){delete pending[a.id];renderAddons();return}
+ const t0=Date.now();(function wait(){if((H.addons[a.id]||{}).app||Date.now()-t0>240000){delete pending[a.id];renderAddons();if(!(H.addons[a.id]||{}).app)toast(a.app+" didn't arrive. Is the watch on Wi-Fi?",true);else{toast(a.app+" is on the watch. Now sign in.");sheet(a.id)}return}setTimeout(wait,3000)})()}
+async function uninstall(a){if(!await ask("Uninstall "+a.app+"?",`Removes the ${a.app} app from the watch and signs Kip out of ${a.name}. Downloads stay until Kip cleans them up. You can install it again any time.`,"Uninstall"))return;
+ pending[a.id]="Removing…";renderAddons();await act({do:"uninstall",id:a.id});delete pending[a.id];refresh()}
+// --- settings sheet
+function sheet(id){const a=A.find(x=>x.id===id);openId=id;$("s_icon").replaceWith(Object.assign(tile(id),{id:"s_icon"}));$("s_name").textContent=a.name;$("s_kind").textContent=a.kind+" · "+a.app+" app";
+ $("s_what").textContent=a.what;const s=H.addons[id]||{},acct=s.account||{};
+ const f=$("s_form");f.replaceChildren();for(const[k,label,kind,ph]of a.fields){const i=el("input",{id:"f_"+k,name:k,type:kind==="password"?"password":kind==="email"?"email":"text",placeholder:ph,autocomplete:"off",autocapitalize:"off",spellcheck:"false"});
+  i.value=k.endsWith("url")?acct.server||"":kind!=="password"?acct.user||"":"";f.append(el("label",{for:"f_"+k},label),kind==="password"?pw(i,label):i)}
+ f.append(el("span",{class:"hint"},a.hint));
+ const both=el("label",{class:"check"},el("input",{type:"checkbox",id:"f_app",checked:""}),el("span",{},`Also sign the ${a.app} app in on the watch. Needs the cable; the hub taps through its screens for you.`));f.append(both);
+ const sub=el("button",{class:"btn wide",type:"submit",id:"f_go",style:"margin-top:16px"},"Sign in");f.append(sub);
+ f.onsubmit=async e=>{e.preventDefault();const b={do:"signin",id,app_too:$("f_app").checked&&!$("f_app").disabled};for(const[k]of a.fields)b[k]=$("f_"+k).value;
+  sub.disabled=true;sub.replaceChildren(el("span",{class:"spin"})," Signing in…");const r=await act(b);sub.disabled=false;sub.textContent="Sign in";
+  for(const[k,,kind]of a.fields)if(kind==="password")$("f_"+k).value="";if(r.ok){refresh();if(!r.job)setTimeout(()=>$("sheet").close(),600)}};
+ $("s_meta").replaceChildren(el("span",{},"Comes from"),el("span",{},a.source),el("span",{},"On the watch as"),el("span",{},a.pkg));
+ $("s_open").onclick=()=>act({do:"open",id});$("s_out").onclick=async()=>{if(await ask("Sign Kip out of "+a.name+"?","Kip forgets its token for "+a.name+". The "+a.app+" app keeps its own sign-in.","Sign out")){await act({do:"signout",id});refresh()}};
+ fillState(id);$("sheet").showModal()}
+function fillState(id){const a=A.find(x=>x.id===id),s=H.addons[id]||{},st=$("s_state"),usb=H.link==="usb",acct=s.account||{};
+ let cls="",txt;if(!H.link)txt="The watch isn't connected, so sign-in is off for now.";else if(s.signed_in){cls="ok";txt="Kip is signed in"+(acct.server?" to "+acct.server:"")+(acct.user?" as "+acct.user:"")+"."}
+ else if(s.signed_in===false){cls="warn";txt="Kip isn't signed in to "+a.name+" yet."}else txt="Update Kip to see whether it's signed in.";
+ if(s.app_signed_in===true)txt+=" The app is signed in too.";else if(s.app_signed_in===false)txt+=" The app isn't signed in.";
+ st.className="state "+cls;st.querySelector("span").textContent=txt;$("s_out").hidden=!s.signed_in;$("s_open").disabled=!H.link||!s.app;
+ const app=$("f_app");if(app){app.disabled=!usb||!s.app;app.parentElement.style.opacity=app.disabled?.55:1;if(app.disabled)app.checked=false}
+ for(const i of $("s_form").querySelectorAll("input:not([type=checkbox]),button"))i.disabled=!H.link||(job&&job.state==="running")}
+$("s_x").onclick=()=>$("sheet").close();$("sheet").onclose=()=>{openId=null;for(const i of $("s_form").querySelectorAll("input[type=password]"))i.value=""};
+$("sheet").onclick=e=>{if(e.target===$("sheet"))$("sheet").close()};
+function pw(i,name){const w=el("div",{class:"pw"}),b=el("button",{type:"button"});const set=s=>{i.type=s?"text":"password";b.textContent=s?"Hide":"Show";b.setAttribute("aria-label",(s?"Hide ":"Show ")+name)};
+ b.onclick=()=>set(i.type==="password");set(false);w.append(i,b);return w}
+// --- plugins
+function renderPlugins(){const on=P.filter(p=>H.plugins[p[0]]).length;$("n_plugins").textContent=Object.keys(H.plugins).length?on+"/"+P.length:"";
+ $("plugins").replaceChildren(...P.map(([id,name,what,todo])=>{const known=id in H.plugins,inp=el("input",{type:"checkbox","aria-label":name});inp.checked=!!H.plugins[id];inp.disabled=!known;
+  inp.onchange=async()=>{const r=await act({do:"plugin",id,on:inp.checked});if(r.plugins)H.plugins=r.plugins;else inp.checked=!inp.checked;renderPlugins()};
+  const top=el("div",{class:"top"},tile(id),el("div",{class:"t"},el("b",{},name),el("small",{},what)),el("label",{class:"switch",style:"margin:0"},inp,el("span")));
+  const c=el("article",{class:"card"+(H.plugins[id]?"":" off")},top);if(todo&&H.plugins[id])c.append(el("p",{class:"what"},todo));
+  if(id==="lights"){const g=el("button",{class:"btn ghost",onclick:tplink},"TP-Link login…");c.append(el("div",{class:"row"},g,el("span",{class:"need"},"Only for lights away from home")))}
+  return c}))}
+async function tplink(){const d=$("sheet");openId=null;$("s_icon").replaceWith(Object.assign(tile("lights"),{id:"s_icon"}));$("s_name").textContent="Lights";$("s_kind").textContent="TP-Link Kasa and Tapo";
+ $("s_state").className="state";$("s_state").querySelector("span").textContent="On home Wi-Fi the lights work without this.";
+ const f=$("s_form"),u=el("input",{id:"tu",type:"email",autocomplete:"off",autocapitalize:"off",spellcheck:"false"}),p=el("input",{id:"tp",type:"password",autocomplete:"off"});
+ f.replaceChildren(el("label",{for:"tu"},"TP-Link ID email"),u,el("label",{for:"tp"},"Password"),pw(p,"Password"),el("span",{class:"hint"},"The email and password you use in the Kasa or Tapo app. To see which email, open Kasa and tap Me."),el("button",{class:"btn wide",type:"submit",style:"margin-top:16px"},"Save login"));
+ f.onsubmit=async e=>{e.preventDefault();const r=await act({do:"tplink",tplink_user:u.value.trim(),tplink_password:p.value});p.value="";if(r.ok)d.close()};
+ $("s_what").textContent="Lets Kip control your plugs and bulbs through TP-Link's cloud when you're away from home.";$("s_meta").replaceChildren();$("s_open").hidden=true;$("s_out").hidden=true;d.showModal();d.addEventListener("close",()=>$("s_open").hidden=false,{once:true})}
+// --- listening
+function ago(ms){ms=+ms;if(ms<0)return"not signed in";if(!ms)return"never";const m=Math.round((Date.now()-ms)/60000);return m<1?"just now":m<60?m+" min ago":m<1440?Math.round(m/60)+" h ago":Math.round(m/1440)+" days ago"}
+function renderListening(){const l=H.listening||{},t=$("sync"),d=$("dl");if(!("music" in l)){t.replaceChildren(el("tr",{},el("td",{class:"empty"},H.link?"Update Kip to see this.":"Connect the watch to see this.")));d.replaceChildren();return}
+ t.replaceChildren(...[["music","Jellyfin music"],["books","Audiobookshelf"],["podcasts","Pocket Casts"]].map(([k,n])=>el("tr",{},el("td",{},n),el("td",{},+l[k]<0?"not signed in":"synced "+ago(l[k])))));
+ const rows=[["Episodes on the watch",(l.episodes||0)+" ("+(l.mb||0)+" MB)"],["Auto-download",(+l.auto?l.auto+" shows":"off")+(l.upnext==="true"?" + Up Next":"")],["Keeps",(l.keep||2)+" per show"+(l.wifionly==="true"?", Wi-Fi only":"")],["Last checked",ago(l.checked)]];
+ if(l.last)rows.push(["Last played",l.last+" ("+ago(l.lastat)+")"]);d.replaceChildren(...rows.map(([a,b])=>el("tr",{},el("td",{},a),el("td",{},b))))}
+// --- watch page
+let looked=false;
+async function look(){looked=true;const s=$("wifi");s.replaceChildren(new Option("Looking for networks…",""));$("again").disabled=true;let r={watch:false,networks:[]};try{r=await api("networks")}catch(e){}$("again").disabled=false;
+ s.replaceChildren(new Option(r.watch?"Choose a network":"Needs the cable to list networks",""));for(const n of r.networks){const o=new Option(n.name+(n.supported?(n.secure?"":" (open)"):" (needs a username, join on the watch)"),n.name);o.disabled=!n.supported;s.add(o)}
+ s.add(new Option("Other network…","\u0000"));pickNet()}
+function pickNet(){$("other").hidden=$("wifi").value!=="\u0000"}$("wifi").onchange=pickNet;$("again").onclick=look;
+const netName=()=>$("wifi").value==="\u0000"?$("name").value:$("wifi").value;
+$("joinwifi").onclick=async()=>{if(!netName())return toast("Choose a network first.",true);await act({do:"wifi",wifi:netName(),wifi_password:$("wifi_password").value});$("wifi_password").value=""};
+$("savetoken").onclick=async()=>{const r=await act({do:"token",token:$("token").value});if(r.ok)$("token").value=""};
+$("google").onclick=()=>act({do:"google"});
+$("full").onclick=async()=>{const w=netName();if(!w&&!await ask("No Wi-Fi network chosen","The watch won't join Wi-Fi during setup. You can join one later here.","Continue"))return;
+ const b={wifi:w,wifi_password:$("wifi_password").value,token:$("token").value,plugins:P.map(([id])=>id+"=1").join(","),addons:""};
+ try{await post("start",b)}catch(e){return toast("The hub was closed. Open Kip Hub again.",true)}$("wifi_password").value=$("token").value="";watchJob()};
+for(const i of ["wifi_password","token"]){const x=$(i);const w=pw(x.cloneNode(),x.previousElementSibling.textContent);x.replaceWith(w)}
+// --- background jobs (setup.sh)
+let jobOpen=false;$("job").querySelector("header").onclick=()=>{jobOpen=!jobOpen;$("job").classList.toggle("small",!jobOpen);$("jtoggle").textContent=jobOpen?"Hide":"Details"};
+async function watchJob(){let r;try{r=await api("progress")}catch(e){return}job=r;const j=$("job");if(r.state==="idle"){j.hidden=true;return}j.hidden=false;j.classList.toggle("small",!jobOpen);
+ $("jt").textContent=r.state==="running"?(r.label||"Working")+"…":r.state==="done"?(r.label||"Setup")+": finished":(r.label||"Setup")+": stopped";$("jspin").hidden=r.state!=="running";$("jlog").textContent=r.log.trim();$("jlog").scrollTop=1e9;
+ let say="";if(r.state==="running"){if(/Waiting for the Muse app/.test(r.log))say="Now add the watch in the Muse app";
+  if(/Sign in to your Google account on the watch now/.test(r.log)&&!/Signed in to Google/.test(r.log.split("Sign in to your Google")[1]||""))say="Now sign in to Google on the watch"}
+ else if(r.state==="failed"){say="The last lines say why.";jobOpen=true;j.classList.remove("small")}
+ else{const warn=(r.log.match(/^\s*! .*$/m)||[""])[0].replace(/^\s*! /,"");say=warn}
+ $("jsay").hidden=!say;$("jsay").textContent=say;renderAddons();
+ if(r.state==="running")setTimeout(watchJob,1000);else{refresh();setTimeout(()=>{if(job&&job.state!=="running"&&!jobOpen)j.hidden=true},15000)}}
+// --- status
+async function refresh(){try{H=await api("hub")}catch(e){$("lname").textContent="Hub closed";$("facts").textContent="Open Kip Hub again.";return}
+ const st=H.status||{},b=+st.battery;$("pill").className="pill "+(H.link||"");$("lname").textContent=H.link==="usb"?"Connected by cable":H.link==="wifi"?"On Wi-Fi · "+H.host:"Not connected";
+ $("batt").textContent=H.link&&st.battery?b+"%":"–";$("battl").textContent=st.charging==="true"?"charging":"battery";
+ $("ring").setAttribute("stroke-dasharray",(H.link&&st.battery?3.27*b:0)+" 327");$("ring").setAttribute("stroke",b<=20?"var(--bad)":b<=40?"var(--warn)":"var(--ok)");
+ $("facts").textContent=H.link?(H.kip?["Kip build "+(st.build||"?"),"Muse "+(st.muse||"?").toLowerCase(),st.wifi==="true"?"on Wi-Fi":"no Wi-Fi"].join(" · "):"Kip isn't on this watch yet"):"";
+ const g=(H.addons.google||{}).signed_in;$("gstate").className="state"+(g?" ok":"");$("gstate").querySelector("span").textContent=g==null?"Connect the cable to check.":g?"A Google account is on the watch.":"No Google account on the watch.";
+ $("google").disabled=H.link!=="usb"||g;$("full").disabled=H.link!=="usb";$("joinwifi").disabled=$("savetoken").disabled=!H.kip;
+ renderAddons();renderPlugins();renderListening();if(!page)go(location.hash.slice(1)||(H.kip?"addons":"watch"))}
+$("rescan").onclick=async()=>{$("rescan").disabled=true;await refresh();$("rescan").disabled=false;toast(H.link?"Checked the watch":"Watch not found",!H.link)};
+(function loop(){refresh().finally(()=>setTimeout(loop,6000))})();watchJob();
+</script></html>"""
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -396,9 +617,9 @@ class Handler(BaseHTTPRequestHandler):
         return parts[1] if len(parts) > 1 else ""
 
     def reply(self, body, kind="application/json"):
-        data = body.encode()
+        data = body if isinstance(body, bytes) else body.encode()
         self.send_response(200)
-        self.send_header("Content-Type", kind + "; charset=utf-8")
+        self.send_header("Content-Type", kind + ("" if kind.startswith("image/") else "; charset=utf-8"))
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("Referrer-Policy", "no-referrer")
@@ -406,10 +627,23 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def body(self):
+        given = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 65536)))
+        if not isinstance(given, dict):
+            raise ValueError
+        return given
+
     def do_GET(self):
         r = self.route()
         if r == "":
-            self.reply(PAGE.replace("__KEY__", html.escape(KEY)).replace("__PLUGINS__", json.dumps(PLUGINS)).replace("__ADDONS__", json.dumps(ADDONS)), "text/html")
+            addons = [{k: a[k] for k in ("id", "name", "kind", "app", "pkg", "what", "source", "fields", "hint")} for a in ADDONS]
+            self.reply(PAGE.replace("__KEY__", html.escape(KEY)).replace("__PLUGINS__", json.dumps(PLUGINS)).replace("__ADDONS__", json.dumps(addons)), "text/html")
+        elif r == "kip.png":
+            try:
+                with open(os.path.expanduser("~/.opencharm/kip.png"), "rb") as f:
+                    self.reply(f.read(), "image/png")
+            except OSError:
+                self.send_error(404)
         elif r == "networks":
             self.reply(json.dumps(networks()))
         elif r == "hub":
@@ -422,31 +656,22 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         r = self.route()
-        if r == "save":
-            try:
-                given = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 65536)))
-                values = {k: str(given.get(k, "")).replace("\r", "").replace("\n", "") for k in FIELDS}
-            except (ValueError, AttributeError):
-                self.send_error(400)
-                return
-            self.reply(json.dumps({"log": save_settings(values)}))
-            return
-        if r != "start":
+        if r is None:
             return
         try:
-            given = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 65536)))
-            values = {k: str(given.get(k, "")).replace("\r", "").replace("\n", "") for k in FIELDS}
-            addons_only = given.get("addons_only") is True
-            known = {a[0] for a in ADDONS}
-            values["addons"] = ",".join(a for a in values["addons"].split(",") if a in known)
+            given = self.body()
         except (ValueError, AttributeError):
             self.send_error(400)
             return
-        with lock:
-            if run["state"] != "running":
-                run.update(state="running", log="")
-                threading.Thread(target=run_setup, args=(values, addons_only), daemon=True).start()
-        self.reply("{}")
+        if r == "act":
+            v = {k: (str(x).replace("\r", "").replace("\n", "") if not isinstance(x, bool) else x) for k, x in given.items() if isinstance(x, (str, bool))}
+            self.reply(json.dumps(act(v)))
+        elif r == "start":  # the full setup
+            values = {k: str(given.get(k, "")).replace("\r", "").replace("\n", "") for k in FIELDS}
+            values["addons"] = ",".join(a for a in values["addons"].split(",") if a in BY_ID or a == "google")
+            self.reply(json.dumps({"ok": start_job("Full setup", values, addons_only=False)}))
+        else:
+            self.send_error(404)
 
 
 def main():
