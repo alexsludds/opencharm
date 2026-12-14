@@ -23,6 +23,8 @@ object Addons {
         Addon("pocketcasts", Media.POCKET_CASTS, "Automattic/pocket-casts-android", Regex("/app-[0-9.]+\\.apk$")),
         Addon("audiobookshelf", Media.AUDIOBOOKSHELF, "advplyr/audiobookshelf-app", Regex("/app-release\\.apk$")),
         Addon("jellify", Media.JELLIFY, "Jellify-Music/App", Regex("arm64-v8a-release\\.apk$")),
+        // Play Store only (PodPlay publishes no APK), so it needs a Google account on the watch.
+        Addon("picklebos", PicklebosPlugin.PKG),
     )
     private val busy = java.util.Collections.synchronizedSet(HashSet<String>())
 

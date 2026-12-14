@@ -59,6 +59,7 @@ class PluginHost(val app: CharmApp) {
         SimplePlugin("lights", "Lights", "Kasa plugs and bulbs", "#ffd24a"),
         SimplePlugin("listening", "Listening", "Podcasts, music, books", "#ff6fb1"),
         SimplePlugin("timers", "Timers", "Timers and alarms", "#ffd24a"),
+        PicklebosPlugin(),
     ).onEach { it.host = this }
 
     private val alerts = LinkedHashMap<String, Alert>()

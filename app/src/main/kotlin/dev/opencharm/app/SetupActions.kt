@@ -197,8 +197,8 @@ object SetupActions {
 
     private object Lists {
         /** Add-ons that come from the Play Store; setup may open only their pages. */
-        val STORE_ADDONS = setOf(Media.POCKET_CASTS)
+        val STORE_ADDONS = setOf(Media.POCKET_CASTS, PicklebosPlugin.PKG)
         /** Add-ons setup may open, for example to sign them in. */
-        val ADDONS = setOf(Media.POCKET_CASTS, Media.JELLIFY, Media.AUDIOBOOKSHELF)
+        val ADDONS = setOf(Media.POCKET_CASTS, Media.JELLIFY, Media.AUDIOBOOKSHELF, PicklebosPlugin.PKG)
     }
 }
