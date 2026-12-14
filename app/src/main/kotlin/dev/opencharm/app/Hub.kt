@@ -34,7 +34,11 @@ object Hub {
                 val s = ServerSocket(PORT, 8).also { server = it }
                 while (true) {
                     val c = s.accept()
-                    thread(name = "hub-call", isDaemon = true) { c.use { serve(app, it) } }
+                    // A slow or dropped caller must never take Kip down: an uncaught exception here ended the whole app,
+                    // and whatever was playing with it.
+                    thread(name = "hub-call", isDaemon = true) {
+                        try { c.use { serve(app, it) } } catch (e: Exception) { Log.w("Hub", "call: ${e.javaClass.simpleName}") }
+                    }
                 }
             } catch (e: Exception) { Log.w("Hub", "stopped: ${e.javaClass.simpleName}"); server = null }
         }

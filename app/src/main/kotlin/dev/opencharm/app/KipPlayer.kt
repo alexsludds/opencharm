@@ -172,7 +172,7 @@ class KipPlayer(private val context: Context) {
     fun play(tracks: List<Track>, start: Int = 0) {
         if (tracks.isEmpty()) return
         beforePlay()
-        queue = tracks; load(start.coerceIn(0, tracks.size - 1), true)
+        retries = 0; queue = tracks; load(start.coerceIn(0, tracks.size - 1), true)
     }
 
     /** Puts [tracks] right after the current one, or plays them if nothing is queued. */
@@ -215,6 +215,8 @@ class KipPlayer(private val context: Context) {
 
     private fun finishCurrent() { current?.let { if (prepared) onProgress(it, positionMs, true) } }
 
+    private var retries = 0
+
     private fun load(i: Int, autoplay: Boolean) {
         release()
         index = i; wantPlay = autoplay; error = null
@@ -234,6 +236,19 @@ class KipPlayer(private val context: Context) {
         }
         p.setOnCompletionListener {
             if (mp !== it) return@setOnCompletionListener
+            // A stream that drops (Wi-Fi blip, server hiccup) also "completes". Far from the end, that's not
+            // the end: pick up again where it stopped rather than mark the episode played and go back to 0.
+            val at = try { it.currentPosition.toLong() } catch (_: Exception) { 0L }
+            val dur = durationMs
+            if (dur > 0 && at in 1 until dur - EARLY_END_MS && retries < MAX_RETRIES) {
+                Log.w("KipPlayer", "stream ended early at ${at / 1000}s of ${dur / 1000}s; picking up again")
+                retries++
+                val keepPlaying = wantPlay
+                queue = queue.toMutableList().also { q -> q[index] = t.copy(startMs = at) }
+                main.postDelayed({ if (mp === it) load(index, keepPlaying) }, 1500)
+                return@setOnCompletionListener
+            }
+            retries = 0
             onProgress(t, durationMs, true)
             if (sleepAtEnd) { sleepAtEnd = false; wantPlay = false; publish() }
             else if (index + 1 < queue.size) load(index + 1, true) else { wantPlay = false; it.seekTo(0); publish() }
@@ -241,6 +256,15 @@ class KipPlayer(private val context: Context) {
         p.setOnErrorListener { it, what, extra ->
             if (mp !== it) return@setOnErrorListener true
             Log.w("KipPlayer", "error $what/$extra on ${t.id}")
+            // Mid-episode, a dropped stream: try again from where it was before giving up.
+            val at = positionMs
+            if (prepared && at > 0 && retries < MAX_RETRIES) {
+                retries++
+                val keepPlaying = wantPlay
+                queue = queue.toMutableList().also { q -> q[index] = t.copy(startMs = at) }
+                main.postDelayed({ if (mp === it) load(index, keepPlaying) }, 1500)
+                return@setOnErrorListener true
+            }
             error = "Couldn't play ${t.title}"
             prepared = false
             // Skip a song that won't play, but stop at the end rather than loop.
@@ -293,6 +317,9 @@ class KipPlayer(private val context: Context) {
 
     companion object {
         private const val FADE_MS = 8_000L
+        /** A stream that "finishes" more than this before its end dropped. */
+        private const val EARLY_END_MS = 60_000L
+        private const val MAX_RETRIES = 3
         private const val SILENCE_SPEED = 3f
         /** Below this peak-RMS level (millibels) counts as silence. */
         private const val SILENCE_MB = -4500
