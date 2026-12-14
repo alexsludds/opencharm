@@ -216,6 +216,20 @@ def forget_account(addon_id):
         save_config(c)
 
 
+def podcasts():
+    """Kip's podcast settings, shows and downloads, or {"error": why}."""
+    how, _ = link()
+    if not how:
+        return {"error": "The watch isn't connected."}
+    r = kip("podcasts")
+    if not r.startswith("ok "):
+        return {"error": {"not signed in": "Sign Kip in to Pocket Casts first, under Add-ons.", "unknown method": "Update Kip to change podcasts from here."}.get(r, "The watch didn't answer: " + (r or "no reply"))}
+    try:
+        return json.loads(base64.b64decode(r[3:]).decode("utf-8", "replace"))
+    except ValueError:
+        return {"error": "The watch sent something unexpected."}
+
+
 def start_job(label, values, addons_only=True, addon=None):
     """Runs setup.sh in the background (one at a time). False if one is already running."""
     with lock:
@@ -274,6 +288,16 @@ def act(v):
             return {"ok": False, "msg": "Adding a Google account needs the cable."}
         ok = start_job("Google account", {**blank(), "addons": "google"}, addon="google")
         return {"ok": ok, "job": ok, "msg": "Sign in on the watch now" if ok else "Something else is running."}
+    if what == "podcastset":
+        try:
+            want = json.loads(v.get("set", "{}"))
+        except ValueError:
+            return {"ok": False, "msg": "Nothing to do."}
+        r = kip("podcastset", b64(json.dumps(want)))
+        return {"ok": r == "ok", "msg": ("Downloading now" if want.get("sync") else "") if r == "ok" else "The watch didn't take that: " + r}
+    if what == "podcastdelete" and re.fullmatch(r"all|[A-Za-z0-9-]{8,64}", aid):
+        r = kip("podcastdelete", aid)
+        return {"ok": r == "ok", "msg": ("All downloads deleted" if aid == "all" else "Deleted from the watch") if r == "ok" else "Couldn't delete: " + r}
     if what == "plugin" and aid in {p[0] for p in PLUGINS}:
         r = kip("plugins", "%s=%s" % (aid, "1" if v.get("on") else "0"))
         return {"ok": r.startswith("ok"), "msg": "", "plugins": parse_plugins("result=" + r)}
@@ -433,6 +457,9 @@ dialog::backdrop{background:rgba(20,14,8,.45);backdrop-filter:blur(3px)}dialog[o
 #job header{display:flex;gap:10px;align-items:center;padding:12px 14px;cursor:pointer}#job header b{flex:1}#job pre{margin:0;max-height:220px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.55 ui-monospace,Menlo,monospace;padding:0 14px 14px;color:var(--soft)}
 #job.small pre{display:none}#job .say{padding:0 14px 12px;font-weight:600;color:var(--go)}
 .empty{color:var(--soft);text-align:center;padding:40px}
+.prow{display:flex;gap:14px;align-items:center;padding:11px 0;border-bottom:1px solid var(--line)}.prow:last-child{border:0}.prow .t{flex:1;min-width:0}.prow b{display:block;font-weight:600}.prow small{color:var(--soft);font-size:12.5px;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.plist{padding:4px 18px}.art{width:44px;height:44px;border-radius:10px;object-fit:cover;background:var(--line);flex:none}select.mini{width:auto;padding:6px 10px;font-size:13.5px}
+.trash{border:0;background:none;color:var(--soft);width:34px;height:34px;border-radius:8px;display:grid;place-items:center}.trash:hover{color:var(--bad);background:color-mix(in srgb,var(--bad) 10%,transparent)}
 [hidden]{display:none!important}
 </style>
 <aside><div class="brand"><img id="kipimg" src="kip.png" alt="" onerror="this.remove()">Kip Hub</div>
@@ -442,6 +469,7 @@ dialog::backdrop{background:rgba(20,14,8,.45);backdrop-filter:blur(3px)}dialog[o
 <nav aria-label="Sections">
 <button data-p="addons"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><path d="M17.5 14v7M14 17.5h7"/></svg>Add-ons<span class="n" id="n_addons"></span></button>
 <button data-p="plugins"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"/></svg>Plugins<span class="n" id="n_plugins"></span></button>
+<button data-p="podcasts"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="11" r="2"/><path d="M8.6 14.4a5 5 0 1 1 6.8 0M5.8 17.2a9 9 0 1 1 12.4 0M12 13v8"/></svg>Podcasts<span class="n" id="n_pods"></span></button>
 <button data-p="listening"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1v-6h3zM3 19a2 2 0 0 0 2 2h1v-6H3z"/></svg>Listening</button>
 <button data-p="watch"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="6"/><path d="M9 6.5 9.5 2h5l.5 4.5M9 17.5 9.5 22h5l.5-4.5M12 10v2l1 1"/></svg>Watch &amp; setup</button>
 </nav><div class="foot">Passwords go straight to the watch and are never saved on this Mac. Kip keeps only each service's token.</div></aside>
@@ -450,6 +478,16 @@ dialog::backdrop{background:rgba(20,14,8,.45);backdrop-filter:blur(3px)}dialog[o
 <div class="banner" id="scan"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--go)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v6M8 8h8v5a4 4 0 0 1-8 0zM12 17v5"/></svg><div class="t"><b id="scant">Looking for the watch…</b><span id="scans"></span></div><button class="btn ghost" id="rescan">Check again</button></div>
 <div class="grid" id="addons"></div></section>
 <section id="p_plugins" hidden><h1>Plugins</h1><p class="lede">What Kip does on the watch. Switches take effect right away, over the cable or Wi-Fi.</p><div class="grid" id="plugins"></div></section>
+<section id="p_podcasts" hidden><h1>Podcasts</h1><p class="lede">Which shows Kip downloads to the watch, how many episodes of each, and what's on it now. Changes save as you make them.</p>
+<div id="pod_err" class="banner" hidden><div class="t"><b>Podcasts aren't available</b><span id="pod_errt"></span></div><button class="btn ghost" id="pod_retry">Try again</button></div>
+<div id="pod_body" hidden><div class="panel"><div class="prow"><div class="t"><b>Only on Wi-Fi</b><small>Keeps downloads off the watch's mobile data</small></div><label class="switch"><input type="checkbox" id="pod_wifi" aria-label="Only on Wi-Fi"><span></span></label></div>
+<div class="prow"><div class="t"><b>Up Next</b><small>Also download the first 5 episodes in your Up Next</small></div><label class="switch"><input type="checkbox" id="pod_upnext" aria-label="Up Next"><span></span></label></div>
+<div class="prow"><div class="t"><b>Episodes per show</b><small>The newest unplayed ones. A show can have its own number below</small></div><select id="pod_keep" class="mini"></select></div>
+<div class="prow"><div class="t"><b id="pod_last">Not checked yet</b><small id="pod_lastw"></small></div><button class="btn" id="pod_sync">Download now</button></div></div>
+<h2 id="pod_showsh">Your shows</h2><div class="row" style="margin-bottom:12px"><input id="pod_q" placeholder="Find a show" style="max-width:320px"><span style="flex:1"></span><button class="btn link" id="pod_alloff">Turn all off</button></div>
+<div class="panel plist" id="pod_shows"></div>
+<h2 id="pod_eph">On the watch</h2><div class="panel plist" id="pod_eps"></div><div class="row"><span style="flex:1"></span><button class="btn danger" id="pod_delall">Delete all downloads</button></div></div>
+<p class="empty" id="pod_wait">Asking the watch…</p></section>
 <section id="p_listening" hidden><h1>Listening</h1><p class="lede">What Kip has synced from your add-ons, and what's downloaded on the watch.</p>
 <div class="panel"><table id="sync"></table></div><div class="panel"><table id="dl"></table></div></section>
 <section id="p_watch" hidden><h1>Watch &amp; setup</h1><p class="lede">Wi-Fi, your Muse token and the first-time setup. Each part saves on its own.</p>
@@ -466,7 +504,7 @@ dialog::backdrop{background:rgba(20,14,8,.45);backdrop-filter:blur(3px)}dialog[o
 <dialog id="sheet"><div class="dh"><div class="icon" id="s_icon"></div><div><b id="s_name"></b><small id="s_kind"></small></div><button class="x" id="s_x" aria-label="Close">×</button></div>
 <div class="db"><div class="state" id="s_state"><i class="d"></i><span></span></div>
 <h3>Sign in</h3><form id="s_form" autocomplete="off"></form>
-<h3>About</h3><p class="what" id="s_what"></p><div class="meta" id="s_meta" style="margin-top:10px"></div>
+<button class="btn ghost wide" id="s_pods" style="margin-top:14px" hidden>Shows and downloads →</button><h3>About</h3><p class="what" id="s_what"></p><div class="meta" id="s_meta" style="margin-top:10px"></div>
 <div class="row" style="margin-top:16px"><button class="btn ghost" id="s_open">Open on the watch</button><span style="flex:1"></span><button class="btn link" id="s_out">Sign Kip out</button></div></div></dialog>
 <dialog id="ask"><div class="db" style="padding-top:22px"><b id="a_t" style="font-size:18px"></b><p class="what" id="a_b" style="margin:8px 0 18px"></p><div class="row" style="justify-content:flex-end"><button class="btn ghost" id="a_no">Cancel</button><button class="btn" id="a_yes"></button></div></div></dialog>
 <div id="dock"><div id="job" hidden><header><span class="spin" id="jspin"></span><b id="jt"></b><span class="need" id="jtoggle">Details</span></header><div class="say" id="jsay" hidden></div><pre id="jlog"></pre></div></div>
@@ -493,7 +531,7 @@ async function act(b){let r;try{r=await post("act",b)}catch(e){r={ok:false,msg:"
  if(r.job)watchJob();else toast(r.msg,!r.ok);return r}
 // --- pages
 function go(p){page=p;for(const s of document.querySelectorAll("main>section"))s.hidden=s.id!=="p_"+p;for(const b of document.querySelectorAll("nav button"))b.toggleAttribute("aria-current",b.dataset.p===p),b.dataset.p===p&&b.setAttribute("aria-current","page");
- if(p==="watch"&&!looked)look();history.replaceState(null,"","#"+p)}
+ if(p==="watch"&&!looked)look();if(p==="podcasts")loadPods();history.replaceState(null,"","#"+p)}
 for(const b of document.querySelectorAll("nav button"))b.onclick=()=>go(b.dataset.p);
 // --- add-on cards
 function addonView(a){const s=H.addons[a.id]||{},usb=H.link==="usb",busy=pending[a.id]||(job&&job.addon===a.id&&job.state==="running");
@@ -533,7 +571,7 @@ function sheet(id){const a=A.find(x=>x.id===id);openId=id;$("s_icon").replaceWit
   sub.disabled=true;sub.replaceChildren(el("span",{class:"spin"})," Signing in…");const r=await act(b);sub.disabled=false;sub.textContent="Sign in";
   for(const[k,,kind]of a.fields)if(kind==="password")$("f_"+k).value="";if(r.ok){refresh();if(!r.job)setTimeout(()=>$("sheet").close(),600)}};
  $("s_meta").replaceChildren(el("span",{},"Comes from"),el("span",{},a.source),el("span",{},"On the watch as"),el("span",{},a.pkg));
- $("s_open").onclick=()=>act({do:"open",id});$("s_out").onclick=async()=>{if(await ask("Sign Kip out of "+a.name+"?","Kip forgets its token for "+a.name+". The "+a.app+" app keeps its own sign-in.","Sign out")){await act({do:"signout",id});refresh()}};
+ $("s_open").onclick=()=>act({do:"open",id});$("s_pods").hidden=id!=="pocketcasts";$("s_pods").onclick=()=>{$("sheet").close();go("podcasts")};$("s_out").onclick=async()=>{if(await ask("Sign Kip out of "+a.name+"?","Kip forgets its token for "+a.name+". The "+a.app+" app keeps its own sign-in.","Sign out")){await act({do:"signout",id});refresh()}};
  fillState(id);$("sheet").showModal()}
 function fillState(id){const a=A.find(x=>x.id===id),s=H.addons[id]||{},st=$("s_state"),usb=H.link==="usb",acct=s.account||{};
  let cls="",txt;if(!H.link)txt="The watch isn't connected, so sign-in is off for now.";else if(s.signed_in){cls="ok";txt="Kip is signed in"+(acct.server?" to "+acct.server:"")+(acct.user?" as "+acct.user:"")+"."}
@@ -559,7 +597,7 @@ async function tplink(){const d=$("sheet");openId=null;$("s_icon").replaceWith(O
  const f=$("s_form"),u=el("input",{id:"tu",type:"email",autocomplete:"off",autocapitalize:"off",spellcheck:"false"}),p=el("input",{id:"tp",type:"password",autocomplete:"off"});
  f.replaceChildren(el("label",{for:"tu"},"TP-Link ID email"),u,el("label",{for:"tp"},"Password"),pw(p,"Password"),el("span",{class:"hint"},"The email and password you use in the Kasa or Tapo app. To see which email, open Kasa and tap Me."),el("button",{class:"btn wide",type:"submit",style:"margin-top:16px"},"Save login"));
  f.onsubmit=async e=>{e.preventDefault();const r=await act({do:"tplink",tplink_user:u.value.trim(),tplink_password:p.value});p.value="";if(r.ok)d.close()};
- $("s_what").textContent="Lets Kip control your plugs and bulbs through TP-Link's cloud when you're away from home.";$("s_meta").replaceChildren();$("s_open").hidden=true;$("s_out").hidden=true;d.showModal();d.addEventListener("close",()=>$("s_open").hidden=false,{once:true})}
+ $("s_what").textContent="Lets Kip control your plugs and bulbs through TP-Link's cloud when you're away from home.";$("s_meta").replaceChildren();$("s_open").hidden=true;$("s_pods").hidden=true;$("s_out").hidden=true;d.showModal();d.addEventListener("close",()=>$("s_open").hidden=false,{once:true})}
 // --- listening
 function ago(ms){ms=+ms;if(ms<0)return"not signed in";if(!ms)return"never";const m=Math.round((Date.now()-ms)/60000);return m<1?"just now":m<60?m+" min ago":m<1440?Math.round(m/60)+" h ago":Math.round(m/1440)+" days ago"}
 function renderListening(){const l=H.listening||{},t=$("sync"),d=$("dl");if(!("music" in l)){t.replaceChildren(el("tr",{},el("td",{class:"empty"},H.link?"Update Kip to see this.":"Connect the watch to see this.")));d.replaceChildren();return}
@@ -590,6 +628,39 @@ async function watchJob(){let r;try{r=await api("progress")}catch(e){return}job=
  else{const warn=(r.log.match(/^\s*! .*$/m)||[""])[0].replace(/^\s*! /,"");say=warn}
  $("jsay").hidden=!say;$("jsay").textContent=say;renderAddons();
  if(r.state==="running")setTimeout(watchJob,1000);else{refresh();setTimeout(()=>{if(job&&job.state!=="running"&&!jobOpen)j.hidden=true},15000)}}
+// --- podcasts
+let POD=null,podBusy=false;const KEEPS=[1,2,3,5,10];
+async function loadPods(){$("pod_wait").hidden=!!POD;let r;try{r=await api("podcasts")}catch(e){r={error:"The hub was closed. Open Kip Hub again."}}
+ $("pod_wait").hidden=true;$("pod_err").hidden=!r.error;$("pod_errt").textContent=r.error||"";$("pod_body").hidden=!!r.error;if(r.error){POD=null;return}POD=r;renderPods()}
+$("pod_retry").onclick=loadPods;
+async function podSet(o,quiet){const r=await post("act",{do:"podcastset",set:JSON.stringify(o)}).catch(()=>({ok:false,msg:"The hub was closed."}));if(!r.ok||!quiet)toast(r.msg,!r.ok);return r.ok}
+const TRASH='<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/></svg>';
+function sw(on,label,fn){const i=el("input",{type:"checkbox","aria-label":label});i.checked=on;i.onchange=()=>fn(i);return el("label",{class:"switch"},i,el("span"))}
+function renderPods(){const p=POD;if(!p)return;$("pod_wifi").checked=p.wifiOnly;$("pod_upnext").checked=p.upNext;
+ $("pod_keep").replaceChildren(...KEEPS.map(n=>new Option(n+(n===1?" episode":" episodes"),n)));$("pod_keep").value=p.keep;
+ $("pod_last").textContent=p.running?"Downloading…":p.last?p.last:"Not checked yet";$("pod_lastw").textContent=p.lastAt?"Last checked "+ago(p.lastAt)+" · "+p.mb+" MB on the watch":p.mb+" MB on the watch";$("pod_sync").disabled=p.running;
+ const auto=p.shows.filter(x=>x.auto).length;$("n_pods").textContent=p.showsKnown?auto+"/"+p.shows.length:"";$("pod_showsh").textContent="Your shows · auto-downloading "+auto+" of "+p.shows.length;
+ const q=$("pod_q").value.trim().toLowerCase(),list=p.shows.filter(x=>!q||(x.title+" "+x.author).toLowerCase().includes(q));
+ $("pod_shows").replaceChildren(...(!p.showsKnown?[el("p",{class:"empty"},"Pocket Casts didn't answer, so your shows can't be listed. Try again in a moment.")]:list.length?list.map(x=>{
+  const k=el("select",{class:"mini","aria-label":"Episodes of "+x.title});k.append(new Option("Default ("+p.keep+")",0),...KEEPS.map(n=>new Option(String(n),n)));k.value=x.own?x.keep:0;k.disabled=!x.auto;
+  k.onchange=async()=>{const n=+k.value;if(await podSet({keep:{[x.uuid]:n}},true)){x.own=n>0;x.keep=n||p.keep;toast(x.title+": keeps "+(n||"the default"))}};
+  const img=el("img",{class:"art",src:x.image,alt:"",loading:"lazy"});img.onerror=()=>img.style.visibility="hidden";
+  return el("div",{class:"prow"},img,el("div",{class:"t"},el("b",{},x.title),el("small",{},x.author)),k,sw(x.auto,"Auto-download "+x.title,async i=>{if(await podSet({auto:{[x.uuid]:i.checked}},true)){x.auto=i.checked;renderPods()}else i.checked=!i.checked}))})
+  :[el("p",{class:"empty"},q?"No show matches.":"No shows yet. Subscribe in Pocket Casts.")]));
+ $("pod_eph").textContent="On the watch · "+p.episodes.length+(p.episodes.length===1?" episode":" episodes");$("pod_delall").disabled=!p.episodes.length;
+ $("pod_eps").replaceChildren(...(p.episodes.length?p.episodes.map(e=>{const t=el("button",{class:"trash","aria-label":"Delete "+e.title,title:"Delete from the watch"});t.append(svg(TRASH));
+  t.onclick=async()=>{const r=await act({do:"podcastdelete",id:e.uuid});if(r.ok){p.episodes=p.episodes.filter(x=>x!==e);p.mb=Math.max(0,p.mb-e.mb);renderPods()}};
+  const left=e.durationMs?Math.max(0,Math.round((e.durationMs-e.playedMs)/60000))+" min left":"";const img=el("img",{class:"art",src:"https://static.pocketcasts.com/discover/images/400/"+e.podcast+".jpg",alt:"",loading:"lazy"});img.onerror=()=>img.style.visibility="hidden";
+  return el("div",{class:"prow"},img,el("div",{class:"t"},el("b",{},e.title),el("small",{},[e.show,e.mb+" MB",left,e.manual?"kept by hand":""].filter(Boolean).join(" · "))),t)}):[el("p",{class:"empty"},"Nothing downloaded yet.")]))}
+$("pod_q").oninput=renderPods;
+$("pod_wifi").onchange=async e=>{if(await podSet({wifiOnly:e.target.checked},true))POD.wifiOnly=e.target.checked;else e.target.checked=!e.target.checked};
+$("pod_upnext").onchange=async e=>{if(await podSet({upNext:e.target.checked},true))POD.upNext=e.target.checked;else e.target.checked=!e.target.checked};
+$("pod_keep").onchange=async e=>{const n=+e.target.value;if(await podSet({defaultKeep:n},true)){POD.keep=n;for(const x of POD.shows)if(!x.own)x.keep=n;renderPods();toast("Keeps "+n+" per show")}};
+$("pod_sync").onclick=async()=>{if(await podSet({sync:true})){POD.running=true;renderPods();setTimeout(loadPods,8000);setTimeout(loadPods,30000)}};
+$("pod_alloff").onclick=async()=>{const on=POD.shows.filter(x=>x.auto);if(!on.length)return;if(!await ask("Stop auto-downloading every show?","Episodes already on the watch stay until the next check removes them.","Turn all off"))return;
+ if(await podSet({auto:Object.fromEntries(on.map(x=>[x.uuid,false]))})){for(const x of on)x.auto=false;renderPods()}};
+$("pod_delall").onclick=async()=>{if(!await ask("Delete every download?","Removes all "+POD.episodes.length+" episodes from the watch. Auto-download fetches them again on its next check unless you turn shows off.","Delete all"))return;
+ const r=await act({do:"podcastdelete",id:"all"});if(r.ok)loadPods()};
 // --- status
 async function refresh(){try{H=await api("hub")}catch(e){$("lname").textContent="Hub closed";$("facts").textContent="Open Kip Hub again.";return}
  const st=H.status||{},b=+st.battery;$("pill").className="pill "+(H.link||"");$("lname").textContent=H.link==="usb"?"Connected by cable":H.link==="wifi"?"On Wi-Fi · "+H.host:"Not connected";
@@ -646,6 +717,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_error(404)
         elif r == "networks":
             self.reply(json.dumps(networks()))
+        elif r == "podcasts":
+            self.reply(json.dumps(podcasts()))
         elif r == "hub":
             self.reply(json.dumps(hub_status()))
         elif r == "progress":
