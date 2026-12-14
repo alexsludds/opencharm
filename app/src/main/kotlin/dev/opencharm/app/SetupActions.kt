@@ -55,6 +55,9 @@ object SetupActions {
             // Kip Hub's podcasts page. "podcasts": base64 JSON of the shows, their auto-download settings and the episodes on the watch.
             // Asks Pocket Casts for the shows, so never on the main thread (setup calls aren't).
             "podcasts" -> podcasts(app)
+            // Kip Hub's Music page: the Jellyfin library and what's kept on the watch; "musicset" changes it.
+            "music" -> music(app, arg)
+            "musicset" -> setMusic(app, JSONObject(decode(arg!!)))
             // base64 JSON with any of: auto {show: bool}, keep {show: n, or 0 for the default}, defaultKeep, wifiOnly, upNext, sync.
             "podcastset" -> setPodcasts(app, JSONObject(decode(arg!!)))
             // An episode's uuid, or "all": deletes downloads from the watch.
@@ -112,6 +115,50 @@ object SetupActions {
                 .put("durationMs", e.durationMs).put("playedMs", e.playedMs)) }
         })
         return "ok " + Base64.getEncoder().encodeToString(o.toString().toByteArray())
+    }
+
+    /**
+     * The Jellyfin library for Kip Hub's Music page, base64 JSON:
+     * {wifiOnly, running, done, of, last, lastAt, songs, mb, libraryKnown,
+     *  playlists|albums|artists: [{id, title, sub, image, auto}], kept: [{id, title, sub, image, songs}]}.
+     * [arg] "kept" skips the library (fast, offline-safe).
+     */
+    private fun music(app: CharmApp, arg: String?): String {
+        val s = app.sources; val d = s.music
+        val j = s.jellyfin ?: return "not signed in"
+        val o = JSONObject().put("wifiOnly", d.wifiOnly).put("running", d.running).put("done", d.progress.first).put("of", d.progress.second)
+            .put("last", d.lastResult).put("lastAt", d.lastAt).put("songs", d.count()).put("mb", d.usedMb())
+        fun entries(list: List<dev.opencharm.library.Entry>) = JSONArray().apply {
+            list.forEach { put(JSONObject().put("id", it.id).put("title", it.title).put("sub", it.subtitle ?: "").put("image", it.image ?: "").put("auto", d.isAuto(it.id))) }
+        }
+        if (arg != "kept") {
+            val lib = try { Triple(j.playlists(), j.albums(0, 1000), j.artists(0, 1000)) } catch (e: Exception) { null }
+            o.put("libraryKnown", lib != null)
+            if (lib != null) o.put("playlists", entries(lib.first)).put("albums", entries(lib.second)).put("artists", entries(lib.third))
+        }
+        o.put("kept", JSONArray().apply {
+            d.kept().forEach { put(JSONObject().put("id", it.id).put("title", it.title).put("sub", it.subtitle ?: "").put("image", it.image ?: "").put("songs", d.tracksOf(it.id).size)) }
+        })
+        return "ok " + Base64.getEncoder().encodeToString(o.toString().toByteArray())
+    }
+
+    /**
+     * Changes what's kept, base64 JSON: {auto: {id: {on, title, sub, image}}, wifiOnly, sync, deleteAll}.
+     * Ids are Jellyfin's with Kip's prefix (playlist:, album:, artist:), as "music" lists them.
+     */
+    private fun setMusic(app: CharmApp, v: JSONObject): String {
+        val d = app.sources.music
+        if (v.optBoolean("deleteAll")) d.deleteAll()
+        v.optJSONObject("auto")?.let { a ->
+            a.keys().forEach { id ->
+                val e = a.getJSONObject(id)
+                d.setAuto(dev.opencharm.library.Entry(id, e.optString("title", id), e.optString("sub").ifEmpty { null }, browsable = true, playable = true,
+                    image = e.optString("image").ifEmpty { null }), e.getBoolean("on"))
+            }
+        }
+        if (v.has("wifiOnly")) d.wifiOnly = v.getBoolean("wifiOnly")
+        if (v.optBoolean("sync")) app.sources.downloadMusicNow()
+        return "ok"
     }
 
     private fun setPodcasts(app: CharmApp, v: JSONObject): String {

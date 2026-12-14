@@ -21,7 +21,7 @@ class JellyfinTest {
 
     @Test fun signInKeepsTheTokenNotThePassword() {
         val f = Fake(mapOf("/Users/AuthenticateByName" to (200 to """{"User":{"Id":"U1","Name":"alex"},"AccessToken":"TOK"}""")))
-        val l = Jellyfin.signIn(f, "jf:8096/", "alex", "p@ss Word", "dev1")
+        val l = Jellyfin.signIn(f, "http://jf:8096/", "alex", "p@ss Word", "dev1")
         assertEquals(Jellyfin.Login("http://jf:8096", "U1", "TOK", "alex"), l)
         assertEquals("http://jf:8096/Users/AuthenticateByName", f.calls[0].second)
         assertTrue(f.lastBody!!.contains("\"Pw\":\"p@ss Word\""))
@@ -29,18 +29,35 @@ class JellyfinTest {
         assertEquals(l, Jellyfin.Login.decode(l.encode()))
     }
 
-    @Test fun httpThatRedirectsToHttpsSignsInOverHttps() {
-        val ok = 200 to """{"User":{"Id":"U1","Name":"alex"},"AccessToken":"TOK"}"""
-        val f = object : Http {
-            val urls = ArrayList<String>()
-            override fun send(method: String, url: String, headers: Map<String, String>, body: String?): Http.Response {
-                urls.add(url)
-                return if (url.startsWith("http://")) Http.Response(308, "") else Http.Response(ok.first, ok.second)
-            }
+    private class Recorder(val answer: (String) -> Http.Response) : Http {
+        val urls = ArrayList<String>(); val auth = ArrayList<String?>()
+        override fun send(method: String, url: String, headers: Map<String, String>, body: String?): Http.Response {
+            urls.add(url); auth.add(headers["Authorization"]); return answer(url)
         }
+    }
+    private val ok = Http.Response(200, """{"User":{"Id":"U1","Name":"alex"},"AccessToken":"TOK"}""")
+
+    @Test fun noSchemeTriesHttpsFirst() {
+        val f = Recorder { ok }
         val l = Jellyfin.signIn(f, "jellyfin.example.com", "alex", "pw", "dev1")
         assertEquals("https://jellyfin.example.com", l.url)
+        assertEquals(listOf("https://jellyfin.example.com/Users/AuthenticateByName"), f.urls)
+        assertTrue(f.auth.single()!!.startsWith("MediaBrowser "))
+    }
+
+    @Test fun noSchemeFallsBackToHttpWhenHttpsIsUnreachable() {
+        val f = Recorder { if (it.startsWith("https://")) throw javax.net.ssl.SSLException("not https") else ok }
+        val l = Jellyfin.signIn(f, "nas:8096", "alex", "pw", "dev1")
+        assertEquals("http://nas:8096", l.url)
+        assertEquals(listOf("https://nas:8096/Users/AuthenticateByName", "http://nas:8096/Users/AuthenticateByName"), f.urls)
+    }
+
+    @Test fun httpThatRedirectsToHttpsSignsInOverHttpsWithItsHeaders() {
+        val f = Recorder { if (it.startsWith("http://")) Http.Response(308, "") else ok }
+        val l = Jellyfin.signIn(f, "http://jellyfin.example.com", "alex", "pw", "dev1")
+        assertEquals("https://jellyfin.example.com", l.url)
         assertEquals(listOf("http://jellyfin.example.com/Users/AuthenticateByName", "https://jellyfin.example.com/Users/AuthenticateByName"), f.urls)
+        assertTrue(f.auth.all { it!!.startsWith("MediaBrowser ") })
     }
 
     @Test fun unreachableSaysSo() {

@@ -30,8 +30,12 @@ class Sources(private val context: Context, private val store: SecureStore, val 
         val b = Request.Builder().url(url)
         headers.forEach { (k, v) -> b.header(k, v) }
         if (method != "GET") b.method(method, (body ?: "").toRequestBody("application/json".toMediaType()))
-        client.newCall(b.build()).execute().use { Http.Response(it.code, it.body?.string() ?: "") }
+        // OkHttp follows a 307/308 on a POST but drops Authorization when the scheme or host changes, so a sign-in sent to
+        // http:// that the server redirects to https:// arrived without it (Jellyfin answers 400). Posts don't follow
+        // redirects: the sign-in sees the redirect and tries https itself, with its headers.
+        (if (method == "GET") client else noRedirects).newCall(b.build()).execute().use { Http.Response(it.code, it.body?.string() ?: "") }
     }
+    private val noRedirects by lazy { client.newBuilder().followRedirects(false).followSslRedirects(false).build() }
 
     /** One id per watch, so the servers list it as one device. */
     val deviceId: String by lazy {
@@ -54,6 +58,7 @@ class Sources(private val context: Context, private val store: SecureStore, val 
     var podcasts: PocketCasts? = PocketCasts.Login.decode(store.get(PC))?.let(::pc); private set
     private fun pc(l: PocketCasts.Login) = PocketCasts(http, l) { store.put(PC, it.encode()) }
     val downloads = PodcastDownloads(context)
+    val music = MusicDownloads(context)
 
     /** For the screen tests: use these accounts for now, without saving them. */
     fun useForTests(music: Jellyfin?, audiobooks: Audiobookshelf?, pocketCasts: PocketCasts?) { jellyfin = music; books = audiobooks; podcasts = pocketCasts }
@@ -120,7 +125,13 @@ class Sources(private val context: Context, private val store: SecureStore, val 
     init {
         player.speedFor = { t -> speed(kindOf(t)) }
         player.skipSilenceFor = { t -> skipSilence(kindOf(t)) }
-        player.resolve = { t -> if (t.url.startsWith(Audiobookshelf.SCHEME)) books?.resolve(t.url) ?: t.url else t.url }
+        player.resolve = { t ->
+            when {
+                t.url.startsWith(Audiobookshelf.SCHEME) -> books?.resolve(t.url) ?: t.url
+                t.id.startsWith(Jellyfin.SONG) -> music.file(t.id)?.absolutePath ?: t.url  // on the watch: no connection needed
+                else -> t.url
+            }
+        }
         player.onProgress = { t, pos, stopped ->
             rememberLast(t, pos)
             val j = jellyfin
@@ -253,7 +264,16 @@ class Sources(private val context: Context, private val store: SecureStore, val 
     }
 
     /** Runs auto-download in the background; [done] gets what it did. */
+    /** Keeps the music you picked on the watch; [done] gets what it did. */
+    fun downloadMusicNow(done: (String) -> Unit = {}) {
+        val j = jellyfin ?: return
+        if (music.ids().isEmpty()) return
+        val playing = player.current?.id
+        Thread { val r = try { music.run(j, playing) } catch (e: Exception) { "Didn't finish" }; main.post { done(r) } }.start()
+    }
+
     fun downloadNow(done: (String) -> Unit = {}) {
+        downloadMusicNow()
         val pc = podcasts ?: return
         if (downloads.shows().isEmpty()) return
         val playing = player.current?.id?.removePrefix(PocketCasts.EPISODE)
