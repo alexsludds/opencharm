@@ -80,6 +80,13 @@ class OfflineBrain(private val app: CharmApp) {
             else States.read to "No new messages"
         }
         LocalIntent.Quiet -> { app.settings.quiet = true; app.director.setDnd(true); States.sleep to "Quiet mode on" }
+        is LocalIntent.Walk -> {
+            val r = kotlinx.coroutines.CompletableDeferred<Pair<String?, String?>>()
+            app.navigator.walkTo(i.to) { said, err -> r.complete(said to err) }
+            val (said, err) = r.await()
+            if (said != null) States.nav to said else States.confused to (err ?: "No route there")
+        }
+        LocalIntent.StopWalk -> { app.navigator.stop(); States.done to "Directions ended" }
         LocalIntent.Help -> States.idle to "Offline I can do timers, lights, music, the time and messages"
         null -> States.confused to if (app.settings.offlineOnly) "I can't do that offline" else "No signal, so I can only do simple things"
     }

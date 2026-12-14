@@ -86,6 +86,7 @@ class MediaTiles(private val activity: LauncherActivity) : FrameLayout(activity)
                 setPadding(u(14.0), 0, u(14.0), u(4.0))
             })
         }
+        tiles.add(Triple("Maps", context.getDrawable(android.R.drawable.ic_menu_mapmode)) { close(); activity.showMaps() })
         // Brings your earbuds over; with none paired yet (or none to ask for), opens Bluetooth settings.
         tiles.add(Triple("Earbuds", context.getDrawable(android.R.drawable.stat_sys_data_bluetooth)) {
             close()

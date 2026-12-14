@@ -11,6 +11,9 @@ sealed class LocalIntent {
     object ReadMessages : LocalIntent()
     object Quiet : LocalIntent()
     object Help : LocalIntent()
+    /** Walking directions to a place, by name or address. */
+    data class Walk(val to: String) : LocalIntent()
+    object StopWalk : LocalIntent()
 }
 
 /**
@@ -28,6 +31,9 @@ object LocalIntents {
         val s = " " + raw.lowercase().replace(Regex("[^a-z0-9:' -]"), " ").replace(Regex("\\s+"), " ").trim() + " "
         fun has(vararg w: String) = w.any { s.contains(" $it ") }
 
+        if (has("cancel", "stop", "end", "clear") && has("directions", "navigation", "navigating", "route")) return LocalIntent.StopWalk
+        Regex("(?i)^\\s*(?:please )?(?:walk me to|walk to|take me to|navigate to|walking directions to|directions to|get me to|how do i (?:get|walk) to)\\s+(?:the nearest |the )?(.+?)[.?!]*\\s*$")
+            .find(raw)?.let { m -> return LocalIntent.Walk(m.groupValues[1].trim()) }
         if (has("cancel", "stop", "clear") && has("timer", "timers", "alarm")) return LocalIntent.CancelTimer
         if (has("timer") || (has("set", "start") && unitIn(s)) || s.trim().matches(Regex("(remind me in|in) .*"))) {
             val secs = duration(s)

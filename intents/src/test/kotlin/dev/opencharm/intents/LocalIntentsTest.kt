@@ -20,6 +20,16 @@ class LocalIntentsTest {
         assertEquals(CancelTimer, p("stop the alarm"))
     }
 
+    @Test fun walking() {
+        assertEquals(Walk("Ferry Building"), p("Walk me to the Ferry Building"))
+        assertEquals(Walk("500 Valencia St"), p("directions to 500 Valencia St."))
+        assertEquals(Walk("coffee shop"), p("take me to the nearest coffee shop"))
+        assertEquals(Walk("Dolores Park"), p("how do I get to Dolores Park?"))
+        assertEquals(StopWalk, p("stop directions"))
+        assertEquals(StopWalk, p("end navigation"))
+        assertEquals(CancelTimer, p("stop the timer"))
+    }
+
     @Test fun lights() {
         assertEquals(Lights(false, null), p("turn off the lights"))
         assertEquals(Lights(true, "living room"), p("turn on the living room lights"))

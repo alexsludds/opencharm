@@ -32,6 +32,8 @@ class CharmApp : Application() {
     lateinit var plugins: PluginHost; private set
     lateinit var voice: OnWatchVoice; private set
     lateinit var offline: OfflineBrain; private set
+    /** Maps and walking directions. */
+    lateinit var navigator: Navigator; private set
     /** Kip's screen is in front. */
     @Volatile var kipShowing = false
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -58,6 +60,7 @@ class CharmApp : Application() {
         media = Media(this) { playing, title -> Telemetry.on("music", playing); director.setMusic(playing && plugins.isOn("listening"), title) }
         media.start()
         sources = Sources(this, store, KipPlayer(this))
+        navigator = Navigator(this, sources.http)
         earbuds = Earbuds(this).also { it.start() }
         sources.player.beforePlay = { earbuds.connect("playing", force = true) }
         Hub.start(this)
