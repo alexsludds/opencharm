@@ -34,6 +34,7 @@ PLUGINS = (
     ("lights", "Lights", "TP-Link Kasa plugs and bulbs", ""),
     ("listening", "Listening", "Podcasts, music and audiobooks", "Add your players under Add-ons, then sign in to each on the watch: swipe up on Kip > Listening. Pair earbuds there too."),
     ("timers", "Timers", "Timers and alarms", ""),
+    ("picklebos", "Picklebos", "Court bookings and reminders", "Install Picklebos under Add-ons and sign in on the watch. Only booking alerts reach Kip; offers stay quiet."),
 )
 # The add-ons store. Ids match addons() in setup.sh and Addons.kt; "kip" is the key in Kip's status that says
 # Kip itself is signed in to that service, "login" the setup method that signs it in (with no argument, out).
@@ -54,6 +55,12 @@ ADDONS = (
      "source": "Automattic/pocket-casts-android on GitHub", "kip": "podcasts", "login": "pocketcasts",
      "fields": (("pc_email", "Email", "email", "you@example.com"), ("pc_password", "Password", "password", "")),
      "hint": "Email accounts only, not \"Sign in with Google\"."},
+    # Play Store only: no fields, because the app signs in by itself (Continue with Google is one tap on the watch).
+    {"id": "picklebos", "name": "Picklebos", "kind": "Pickleball", "app": "Picklebos", "pkg": "com.picklebos.app",
+     "what": "Book and cancel courts at Picklebos, and get booking alerts and reminders from Kip without your phone.",
+     "source": "Google Play (PodPlay)", "store": True, "fields": (),
+     "hint": "Picklebos is only on Google Play, so the watch needs a Google account (Watch & setup). Then press Open on the watch "
+             "and tap Continue with Google, or enter your email and the code Picklebos sends you."},
 )
 BY_ID = {a["id"]: a for a in ADDONS}
 lock = threading.Lock()
@@ -192,7 +199,7 @@ def addon_states(how, st):
         have = {k: v == "1" for k, v in (p.split("=") for p in kip("addons")[3:].split(",") if "=" in p)}
     remembered = load_config().get("accounts", {})
     for a in ADDONS:
-        kip_in = st.get(a["kip"])
+        kip_in = st.get(a["kip"]) if a.get("kip") else None
         out[a["id"]] = {"app": bool(have.get(a["id"])), "signed_in": None if kip_in is None else kip_in == "true",
                         "account": remembered.get(a["id"], {})}
     # Pocket Casts keeps its account in Android's account list, so the cable can tell whether the app itself is signed in.
@@ -266,6 +273,12 @@ def act(v):
     if not how:
         return {"ok": False, "msg": "The watch isn't connected. Put it on the cradle, or check that it's on Wi-Fi."}
     a = BY_ID.get(aid)
+    if what == "install" and a and a.get("store"):
+        if how == "usb" and not re.search(r"Account \{name=[^}]*, type=com\.google\}", adb("dumpsys account")):
+            return {"ok": False, "msg": "%s comes from Google Play. Add a Google account to the watch first, under Watch & setup." % a["app"]}
+        r = kip("open", "store:" + a["pkg"])
+        return {"ok": r == "ok", "msg": "Tap Install on the watch" if r == "ok" else
+                "Press the watch's button to bring Kip to the front, then try again." if "front" in r else "Update Kip to install %s: %s" % (a["app"], r)}
     if what == "install" and a:
         if how == "usb":  # this Mac downloads it, so the watch needn't be on Wi-Fi
             ok = start_job("Installing " + a["app"], {**blank(), "addons": aid}, addon=aid)
@@ -276,10 +289,11 @@ def act(v):
         if how != "usb":
             return {"ok": False, "msg": "Removing an app needs the cable."}
         r = adb("pm uninstall " + a["pkg"], timeout=60)
-        kip(a["login"])
+        if a.get("login"):
+            kip(a["login"])
         forget_account(aid)
         return {"ok": "Success" in r, "msg": "%s removed, and Kip signed out of %s" % (a["app"], a["name"]) if "Success" in r else "The watch didn't remove it: " + (r.strip() or "no answer")}
-    if what == "signin" and a:
+    if what == "signin" and a and a["fields"]:
         f = {k: str(v.get(k, "")).replace("\r", "").replace("\n", "") for k, _, _, _ in a["fields"]}
         first, pw = a["fields"][0][0], a["fields"][-1][0]
         if not f[first].strip() or not f[pw]:
@@ -291,7 +305,7 @@ def act(v):
             return {"ok": ok, "job": ok, "msg": "Signing Kip and %s in" % a["app"] if ok else "Something else is running. Try again when it finishes."}
         r = kip(a["login"], ":".join(b64(f[k].strip() if k != pw else f[k]) for k, _, _, _ in a["fields"]))
         return {"ok": r == "ok", "msg": "Kip is signed in to " + a["name"] if r == "ok" else "%s didn't sign in: %s" % (a["name"], r.replace("failed ", ""))}
-    if what == "signout" and a:
+    if what == "signout" and a and a.get("login"):
         r = kip(a["login"])
         forget_account(aid)
         return {"ok": r == "ok", "msg": "Kip signed out of " + a["name"] if r == "ok" else "Couldn't sign out: " + r}
@@ -555,8 +569,9 @@ const ICON={jellify:I('<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/>
  pocketcasts:I('<circle cx="12" cy="11" r="2"/><path d="M8.6 14.4a5 5 0 1 1 6.8 0M5.8 17.2a9 9 0 1 1 12.4 0M12 13v8"/>'),
  signal:I('<path d="M21 12a8 8 0 0 1-11.8 7L4 20l1.1-4.6A8 8 0 1 1 21 12z"/>'),whatsapp:I('<path d="M21 11.5a8.4 8.4 0 0 1-12.3 7.5L3 21l2-5.6A8.4 8.4 0 1 1 21 11.5z"/><path d="M9 9.5c.5 2.5 2.5 4.5 5 5"/>'),
  twofa:I('<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'),lights:I('<path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/>'),
- listening:I('<path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1v-6h3zM3 19a2 2 0 0 0 2 2h1v-6H3z"/>'),timers:I('<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M9 2h6"/>')};
-const TINT={jellify:["#8a4dff","#2c9cff"],audiobookshelf:["#ff7a3d","#f5b240"],pocketcasts:["#f43e37","#ff6b8a"],signal:["#3a76f0","#5b95ff"],whatsapp:["#1fae5b","#3fd17f"],twofa:["#5c6470","#8b95a3"],lights:["#f0a020","#ffd04d"],listening:["#e0479e","#ff7ab8"],timers:["#1b9aaa","#40c4d0"]};
+ listening:I('<path d="M3 18v-6a9 9 0 0 1 18 0v6"/><path d="M21 19a2 2 0 0 1-2 2h-1v-6h3zM3 19a2 2 0 0 0 2 2h1v-6H3z"/>'),timers:I('<circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M9 2h6"/>'),
+ picklebos:I('<rect x="5" y="2" width="10" height="12" rx="5"/><path d="M10 14v4l-2 4"/><circle cx="18" cy="18" r="2.5"/>')};
+const TINT={jellify:["#8a4dff","#2c9cff"],audiobookshelf:["#ff7a3d","#f5b240"],pocketcasts:["#f43e37","#ff6b8a"],signal:["#3a76f0","#5b95ff"],whatsapp:["#1fae5b","#3fd17f"],twofa:["#5c6470","#8b95a3"],lights:["#f0a020","#ffd04d"],listening:["#e0479e","#ff7ab8"],timers:["#1b9aaa","#40c4d0"],picklebos:["#7fb800","#c6e83a"]};
 const GEAR='<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>';
 const tile=(id,big)=>{const[c1,c2]=TINT[id]||["#888","#aaa"],d=el("div",{class:"icon",style:`background:linear-gradient(135deg,${c1},${c2});--c1:${c1}`});d.append(svg(ICON[id]));return d};
 let H={link:null,addons:{},plugins:{},status:{},listening:{}},pending={},job=null,openId=null,page=null;
@@ -581,7 +596,7 @@ function addonView(a){const s=H.addons[a.id]||{},usb=H.link==="usb",busy=pending
  if(!H.link||(s.app&&!usb&&!busy))main.disabled=true;
  const need=s.app&&H.link&&!usb?el("span",{class:"need"},"Uninstall needs the cable"):null;
  const gear=el("button",{class:"gear","aria-label":a.name+" settings",title:"Settings and sign-in",onclick:()=>sheet(a.id)});gear.append(svg(GEAR));
- const c=el("article",{class:"card"+(s.app||s.signed_in?"":" off")},el("div",{class:"top"},tile(a.id),el("div",{class:"t"},el("b",{},a.name),el("small",{},a.kind+" · "+a.app+" app")),gear),
+ const c=el("article",{class:"card"+(s.app||s.signed_in?"":" off")},el("div",{class:"top"},tile(a.id),el("div",{class:"t"},el("b",{},a.name),el("small",{},a.kind+" · "+a.app+" app"+(a.store?" · Google Play":""))),gear),
   el("p",{class:"what"},a.what),el("div",{class:"chips"},...chips),el("div",{class:"row"},main,need));
  if(busy)c.append(el("div",{class:"busy"}));return c}
 function renderAddons(){$("addons").replaceChildren(...A.map(addonView));
@@ -601,6 +616,8 @@ function sheet(id){const a=A.find(x=>x.id===id);openId=id;$("s_icon").replaceWit
  const f=$("s_form");f.replaceChildren();for(const[k,label,kind,ph]of a.fields){const i=el("input",{id:"f_"+k,name:k,type:kind==="password"?"password":kind==="email"?"email":"text",placeholder:ph,autocomplete:"off",autocapitalize:"off",spellcheck:"false"});
   i.value=k.endsWith("url")?acct.server||"":kind!=="password"?acct.user||"":"";f.append(el("label",{for:"f_"+k},label),kind==="password"?pw(i,label):i)}
  f.append(el("span",{class:"hint"},a.hint));
+ if(!a.fields.length){f.onsubmit=e=>e.preventDefault();$("s_meta").replaceChildren(el("span",{},"Comes from"),el("span",{},a.source),el("span",{},"On the watch as"),el("span",{},a.pkg));
+  $("s_open").onclick=()=>act({do:"open",id});$("s_pods").hidden=true;$("s_out").hidden=true;fillState(id);$("sheet").showModal();return}
  const both=el("label",{class:"check"},el("input",{type:"checkbox",id:"f_app",checked:""}),el("span",{},`Also sign the ${a.app} app in on the watch. Needs the cable; the hub taps through its screens for you.`));f.append(both);
  const sub=el("button",{class:"btn wide",type:"submit",id:"f_go",style:"margin-top:16px"},"Sign in");f.append(sub);
  f.onsubmit=async e=>{e.preventDefault();const b={do:"signin",id,app_too:$("f_app").checked&&!$("f_app").disabled};for(const[k]of a.fields)b[k]=$("f_"+k).value;
@@ -611,7 +628,7 @@ function sheet(id){const a=A.find(x=>x.id===id);openId=id;$("s_icon").replaceWit
  fillState(id);$("sheet").showModal()}
 function fillState(id){const a=A.find(x=>x.id===id),s=H.addons[id]||{},st=$("s_state"),usb=H.link==="usb",acct=s.account||{};
  let cls="",txt;if(!H.link)txt="The watch isn't connected, so sign-in is off for now.";else if(s.signed_in){cls="ok";txt="Kip is signed in"+(acct.server?" to "+acct.server:"")+(acct.user?" as "+acct.user:"")+"."}
- else if(s.signed_in===false){cls="warn";txt="Kip isn't signed in to "+a.name+" yet."}else txt="Update Kip to see whether it's signed in.";
+ else if(s.signed_in===false){cls="warn";txt="Kip isn't signed in to "+a.name+" yet."}else if(!a.fields.length)txt=s.app?a.app+" signs in on the watch: press Open on the watch.":"Install "+a.app+" first.";else txt="Update Kip to see whether it's signed in.";
  if(s.app_signed_in===true)txt+=" The app is signed in too.";else if(s.app_signed_in===false)txt+=" The app isn't signed in.";
  st.className="state "+cls;st.querySelector("span").textContent=txt;$("s_out").hidden=!s.signed_in;$("s_open").disabled=!H.link||!s.app;
  const app=$("f_app");if(app){app.disabled=!usb||!s.app;app.parentElement.style.opacity=app.disabled?.55:1;if(app.disabled)app.checked=false}
@@ -774,7 +791,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         r = self.route()
         if r == "":
-            addons = [{k: a[k] for k in ("id", "name", "kind", "app", "pkg", "what", "source", "fields", "hint")} for a in ADDONS]
+            addons = [{k: a[k] for k in ("id", "name", "kind", "app", "pkg", "what", "source", "fields", "hint")} | {"store": bool(a.get("store"))} for a in ADDONS]
             self.reply(PAGE.replace("__KEY__", html.escape(KEY)).replace("__PLUGINS__", json.dumps(PLUGINS)).replace("__ADDONS__", json.dumps(addons)), "text/html")
         elif r == "kip.png":
             try:

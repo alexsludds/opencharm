@@ -65,6 +65,15 @@ addons() {
   case ",$ADDONS," in *,audiobookshelf,*) get_apk com.audiobookshelf.app "Audiobookshelf" "$(gh_apk advplyr/audiobookshelf-app '/app-release\.apk$')" ;; esac
   # Pocket Casts publishes its phone app on GitHub too, so it needs no Google account.
   case ",$ADDONS," in *,pocketcasts,*) get_apk au.com.shiftyjelly.pocketcasts "Pocket Casts" "$(gh_apk Automattic/pocket-casts-android '/app-[0-9.]+\.apk$')" ;; esac
+  # Picklebos is only on Google Play: open its page on the watch and wait for the tap on Install.
+  case ",$ADDONS," in *,picklebos,*)
+    if have_app com.picklebos.app; then ok "Picklebos already installed"
+    elif ! has_google; then warn "Picklebos comes from Google Play. Add a Google account to the watch first, then install it again."
+    elif [ "$(kip open --arg store:com.picklebos.app)" = ok ]; then
+      echo "  Tap Install on the watch. Setup waits here."
+      if wait_for have_app com.picklebos.app; then ok "Picklebos installed. Open it on the watch to sign in."; else warn "Picklebos didn't arrive. Try again later."; fi
+    else warn "Kip wasn't on screen. Press the watch's button to bring Kip back, then try again."; fi ;;
+  esac
   # Kip plays music itself from Jellyfin: sign Kip in too. Kip keeps only the token the server gives back.
   if [ -n "$JF_URL" ] && [ -n "$JF_PASS" ]; then
     r="$(kip jellyfin --arg "$(b64 "$JF_URL"):$(b64 "$JF_USER"):$(b64 "$JF_PASS")")"

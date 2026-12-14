@@ -65,6 +65,8 @@ you, so you never type on the watch.
 - **Jellyfin** (with the Jellify app): your own music library, streamed from your server.
 - **Audiobookshelf**: your audiobooks, with your place kept in sync.
 - **Pocket Casts**: your podcast subscriptions and Up Next, with per-show auto-download.
+- **Picklebos**: book and cancel courts at Boston's Picklebos clubs, from Google Play (needs a Google
+  account on the watch). Sign in on the watch with Continue with Google or an emailed code.
 
 ## Plugins
 
@@ -76,6 +78,7 @@ Switch them on in Kip Hub or on the watch (swipe up, then **Plugins**).
 - **Lights** (TP-Link Kasa)
 - **Listening**
 - **Timers**
+- **Picklebos** (booking alerts and reminders; offers and news stay quiet)
 
 ## Hardware and SIM
 
