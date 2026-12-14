@@ -86,7 +86,7 @@ class MediaTiles(private val activity: LauncherActivity) : FrameLayout(activity)
                 setPadding(u(14.0), 0, u(14.0), u(4.0))
             })
         }
-        tiles.add(Triple("Maps", context.getDrawable(android.R.drawable.ic_menu_mapmode)) { close(); activity.showMaps() })
+        tiles.add(Triple("Maps", MapsIcon()) { close(); activity.showMaps() })
         // Brings your earbuds over; with none paired yet (or none to ask for), opens Bluetooth settings.
         tiles.add(Triple("Earbuds", context.getDrawable(android.R.drawable.stat_sys_data_bluetooth)) {
             close()
@@ -111,7 +111,8 @@ class MediaTiles(private val activity: LauncherActivity) : FrameLayout(activity)
         setPadding(u(pad), u(2.0), u(pad), u(2.0))
         addView(ImageView(context).apply {
             setImageDrawable(icon); scaleType = ImageView.ScaleType.FIT_CENTER
-            val p = u(3.5); setPadding(p, p, p, p)
+            // Kip's own drawn icons fill their circle; app icons sit inside it.
+            val p = if (icon is MapsIcon) u(.9) else u(3.5); setPadding(p, p, p, p)
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.argb(40, 255, 255, 255)) }
         }, LinearLayout.LayoutParams(d, d))
         addView(TextView(context).apply {
