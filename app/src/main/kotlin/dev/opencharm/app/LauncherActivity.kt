@@ -216,6 +216,10 @@ class LauncherActivity : Activity(), PluginUi {
         onKeyUp(k, KeyEvent(t, t, KeyEvent.ACTION_UP, k, 0))
     }
 
+    private var lastOtherKey = 0
+    private var lastOtherAt = 0L
+    private var swallowUp = 0
+
     /** The LOKMAT firmware opens its volume slider a second into a side-button hold: shut it as it appears. */
     private val shutVolume = Runnable { @Suppress("DEPRECATION") sendBroadcast(Intent(Intent.ACTION_CLOSE_SYSTEM_DIALOGS).addFlags(Intent.FLAG_RECEIVER_FOREGROUND)) }
 
@@ -240,6 +244,19 @@ class LauncherActivity : Activity(), PluginUi {
         }
         if (k == KeyEvent.KEYCODE_F9 && event.action == KeyEvent.ACTION_UP && event.eventTime - event.downTime < VOLUME_PANEL_FROM_MS) main.removeCallbacks(shutVolume)
         if (verdict == HeldKey.Verdict.SWALLOW) return true
+        // A double press of the other button (not the talk button) brings up the volume slider.
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 && k != KeyEvent.KEYCODE_F9 && !isTalkKey(k)) {
+            val double = k == lastOtherKey && event.eventTime - lastOtherAt < DOUBLE_PRESS_MS
+            lastOtherKey = k; lastOtherAt = if (double) 0 else event.eventTime
+            if (double) {
+                main.removeCallbacks(shutVolume)
+                (getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager)
+                    .adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, android.media.AudioManager.ADJUST_SAME, android.media.AudioManager.FLAG_SHOW_UI)
+                Buzz.tick(this); swallowUp = k
+                return true
+            }
+        }
+        if (event.action == KeyEvent.ACTION_UP && k == swallowUp) { swallowUp = 0; return true }
         // The firmware's framework drops this button's release on the way to onKeyUp after a hold of a second or more.
         if (k == KeyEvent.KEYCODE_F9 && event.action == KeyEvent.ACTION_UP) return onKeyUp(k, event)
         return super.dispatchKeyEvent(event)
@@ -541,6 +558,7 @@ class LauncherActivity : Activity(), PluginUi {
         const val CHARGING_ANIMATION = "com.hsc.action.CHARING" // the firmware's spelling
         val SHUTDOWN_SCREENS = listOf("com.android.systemui.SosAndShutdownActivity2", "com.android.systemui.SosAndShutdownActivity")
         const val VOLUME_PANEL_FROM_MS = 960L
+        const val DOUBLE_PRESS_MS = 450L
         const val VOLUME_PANEL_TO_MS = 1_800L
         const val VOLUME_PANEL_EVERY_MS = 20L
         const val HOLD_MS = 300L      // a press held this long is a squeeze

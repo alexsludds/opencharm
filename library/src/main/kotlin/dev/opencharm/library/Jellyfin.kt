@@ -74,6 +74,11 @@ class Jellyfin(private val http: Http, val login: Login, private val deviceId: S
         "&MaxStreamingBitrate=320000&Container=mp3,aac,m4a,flac,ogg,opus,wav&TranscodingContainer=mp3&TranscodingProtocol=http&AudioCodec=mp3" +
         "&ApiKey=${login.token}&api_key=${login.token}" // ApiKey for Jellyfin 10.11 and later, api_key before
 
+    /** A song to keep on the watch: MP3 as is, anything else turned into 192 kbps MP3 so a FLAC library still fits. */
+    fun downloadUrl(itemId: String): String = login.url + "/Audio/$itemId/universal?UserId=${login.userId}&DeviceId=${enc(deviceId)}" +
+        "&MaxStreamingBitrate=192000&Container=mp3&TranscodingContainer=mp3&TranscodingProtocol=http&AudioCodec=mp3" +
+        "&ApiKey=${login.token}&api_key=${login.token}"
+
     private fun latest(): List<Entry> = list(get("/Users/${login.userId}/Items/Latest?IncludeItemTypes=MusicAlbum&Limit=30"))
 
     private fun items(query: String): List<Entry> = list(get("/Users/${login.userId}/Items?$query&Fields=ChildCount"))
