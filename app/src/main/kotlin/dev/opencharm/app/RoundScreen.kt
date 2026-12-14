@@ -315,7 +315,10 @@ abstract class RoundScreen(protected val activity: LauncherActivity, private val
         }
         list.addView(box, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         if (app.voice.canDictate) pills(Triple(Glyph.Kind.MIC, "Say it") {
-            results.removeAllViews(); results.addView(text("Listening…", 3.8, alpha = 150))
+            // The keyboard can hold the mic; put it away first.
+            (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(box.windowToken, 0)
+            box.clearFocus()
+            results.removeAllViews(); results.addView(text("Listening… say it now", 3.8, alpha = 150))
             app.voice.dictate({}, { said -> post { box.setText(said); go(said) } }, { why -> post { results.removeAllViews(); results.addView(text(why, 3.8, alpha = 150)) } })
         })
         list.addView(results, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
