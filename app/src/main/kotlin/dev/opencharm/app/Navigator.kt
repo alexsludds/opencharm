@@ -172,13 +172,22 @@ class Navigator(private val app: CharmApp, http: Http) {
         progress = fix?.let { guide?.update(it, accuracy) }
         Buzz.tick(app)
         app.director.setNav(faceLine())
+        // Directions left running by mistake would keep the GPS on all day.
+        main.removeCallbacks(tooLong); main.postDelayed(tooLong, MAX_GUIDE_MS)
         changed()
+    }
+
+    private val tooLong = Runnable {
+        if (guide == null) return@Runnable
+        Log.i(TAG, "directions on for ${MAX_GUIDE_MS / 3_600_000} hours; stopping to save the battery")
+        say("Stopping directions to save the battery")
+        stop()
     }
 
     fun stop() {
         if (guide == null) return
         guide = null; progress = null; place = null
-        main.removeCallbacks(finish)
+        main.removeCallbacks(finish); main.removeCallbacks(tooLong)
         app.director.setNav(null)
         updateGps()
         changed()
@@ -290,6 +299,7 @@ class Navigator(private val app: CharmApp, http: Http) {
 
     companion object {
         private const val TAG = "Navigator"
+        private const val MAX_GUIDE_MS = 3 * 3_600_000L
         private val WALK_OWNER = Any()
     }
 }

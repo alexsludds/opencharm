@@ -431,7 +431,7 @@ class LauncherActivity : Activity(), PluginUi {
             val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
             @Suppress("DEPRECATION") val online = cm.activeNetworkInfo?.isConnected == true
             if (!online) app.director.onEvent(AgentEvent.Connection(Conn.OFFLINE, "No signal"))
-            else if (app.director.conn == Conn.OFFLINE) app.muse.restart()
+            else if (app.director.conn == Conn.OFFLINE) app.muse.retryNow()
         }
     }
 

@@ -134,7 +134,11 @@ class Sources(private val context: Context, private val store: SecureStore, val 
             player.current?.let { if (player.isPlaying) rememberLast(it, player.positionMs) }
             // An episode's place goes to Pocket Casts every minute while it plays.
             val t = player.current
-            if (t != null && player.isPlaying && t.id.startsWith(PocketCasts.EPISODE) && System.currentTimeMillis() - lastEpisodeSync > 30_000) syncEpisode(t, player.positionMs)
+            if (t != null && player.isPlaying && t.id.startsWith(PocketCasts.EPISODE)) {
+                rememberEpisode(t, player.positionMs, false)
+                if (System.currentTimeMillis() - lastEpisodeSync > 30_000) syncEpisode(t, player.positionMs)
+            }
+            flushPending()
             main.postDelayed(this, SYNC_MS)
         } }, SYNC_MS)
         // Auto-download: a first look a minute after start, then every three hours.
@@ -183,17 +187,68 @@ class Sources(private val context: Context, private val store: SecureStore, val 
         heardMs = 0
     }
 
-    /** Plays [episodes] from [start], each from the watch if downloaded, else streamed. */
+    /**
+     * Plays [episodes] from [start], each from the watch if downloaded, else streamed. Each starts from the
+     * furthest place heard: the watch's own record or Pocket Casts', so a place heard offline (and not yet
+     * synced) or on the phone since is never lost.
+     */
     fun playEpisodes(episodes: List<PocketCasts.Episode>, start: Int = 0) =
-        player.play(episodes.map { it.track(downloads.file(it.uuid)?.absolutePath) }, start)
+        player.play(episodes.map { e ->
+            val here = heardHere(e.uuid)
+            val best = if (here > e.playedMs && !e.played) e.copy(playedMs = here) else e
+            best.track(downloads.file(e.uuid)?.absolutePath)
+        }, start)
+
+    /** Where the watch last was in an episode (0 if never, or finished). */
+    fun heardHere(uuid: String): Long = playPrefs.getLong("ep.$uuid", 0)
+
+    private fun rememberEpisode(t: Track, pos: Long, played: Boolean) {
+        val uuid = t.id.removePrefix(PocketCasts.EPISODE)
+        val e = playPrefs.edit()
+        if (played || pos <= 0) e.remove("ep.$uuid") else e.putLong("ep.$uuid", pos)
+        e.apply()
+    }
 
     private fun syncEpisode(t: Track, pos: Long) {
+        val played = t.durationMs > 0 && pos >= t.durationMs - 30_000
+        rememberEpisode(t, pos, played)
         val pc = podcasts ?: return
         lastEpisodeSync = System.currentTimeMillis()
-        val played = t.durationMs > 0 && pos >= t.durationMs - 30_000
         work.execute {
-            try { pc.update(t, pos, played); synced("podcasts") } catch (_: Exception) {}
+            val ok = try { pc.update(t, pos, played); synced("podcasts"); true } catch (_: Exception) { false }
+            // No signal: keep it and send it once there is, so the phone picks up where the watch left off.
+            if (ok) clearPending(t.id) else savePending(t, pos, played)
             if (played) { val id = t.id.removePrefix(PocketCasts.EPISODE); if (player.current?.id != t.id) downloads.delete(id) }
+        }
+    }
+
+    // ---- episode updates Pocket Casts hasn't taken yet (sent from the background thread only)
+
+    private fun savePending(t: Track, pos: Long, played: Boolean) {
+        val o = org.json.JSONObject().put("id", t.id).put("album", t.album ?: "").put("duration", t.durationMs).put("pos", pos).put("played", played)
+        playPrefs.edit().putString("pending.${t.id}", o.toString()).apply()
+    }
+
+    private fun clearPending(id: String) { if (playPrefs.contains("pending.$id")) playPrefs.edit().remove("pending.$id").apply() }
+
+    private var lastFlush = 0L
+
+    /** Sends the queued episode updates, oldest place first. At most every two minutes. */
+    private fun flushPending() {
+        val pc = podcasts ?: return
+        val now = System.currentTimeMillis()
+        if (now - lastFlush < 120_000) return
+        val keys = playPrefs.all.keys.filter { it.startsWith("pending.") }
+        if (keys.isEmpty()) return
+        lastFlush = now
+        work.execute {
+            for (k in keys) {
+                val o = try { org.json.JSONObject(playPrefs.getString(k, null) ?: continue) } catch (_: Exception) { playPrefs.edit().remove(k).apply(); continue }
+                val t = Track(o.getString("id"), "", null, o.optString("album").ifEmpty { null }, o.optLong("duration"), "")
+                try { pc.update(t, o.optLong("pos"), o.optBoolean("played")); synced("podcasts") } catch (_: Exception) { return@execute }
+                // Only drop it if nothing newer was queued meanwhile.
+                if (playPrefs.getString(k, null) == o.toString()) playPrefs.edit().remove(k).apply()
+            }
         }
     }
 

@@ -101,9 +101,10 @@ class Updater(private val app: CharmApp) {
             if (sha256(apk) != firstWord(get(sumUrl))) return "Build $build failed its checksum; skipped"
             // The way back if this build crashes: the previous code, packaged above this build's versionCode.
             val haveRollback = fetchRollback(assets, build)
-            // Don't cut Kip off mid-conversation.
-            while (withContext(Dispatchers.Main) { app.director.busy || app.director.alarmRinging || app.director.approvalPending }) {
-                kotlinx.coroutines.delay(10_000)
+            // Don't cut Kip off mid-conversation, mid-song, mid-walk, or while you're looking at the screen:
+            // installing restarts the app. Wait for a quiet moment with the screen off.
+            while (withContext(Dispatchers.Main) { inUse(force) }) {
+                kotlinx.coroutines.delay(15_000)
             }
             withContext(Dispatchers.Main) { app.director.setUpdating(1.0, "Installing build $build…") }
             if (haveRollback) SafeBoot.startProbation(app, code)
@@ -118,6 +119,17 @@ class Updater(private val app: CharmApp) {
             // Once Android has the new build it replaces this process: stay on the updating face until then.
             if (!installing) withContext(Dispatchers.Main) { app.director.setUpdating(null, null) }
         }
+    }
+
+    /** Something an install would interrupt. Main thread. An update asked for from Kip Hub only waits for Kip to finish talking. */
+    private fun inUse(force: Boolean): Boolean {
+        val d = app.director
+        if (d.busy || d.alarmRinging || d.approvalPending) return true
+        if (force) return false
+        if (app.sources.player.isPlaying || app.media.playing || app.navigator.active) return true
+        if (app.timers.running != null) return true
+        val pm = app.getSystemService(android.os.PowerManager::class.java)
+        return pm.isInteractive
     }
 
     /** Downloads and checks the release's rollback APK into [SafeBoot.rollbackFile]. */

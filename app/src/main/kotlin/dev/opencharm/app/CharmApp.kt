@@ -34,9 +34,12 @@ class CharmApp : Application() {
     lateinit var offline: OfflineBrain; private set
     /** Maps and walking directions. */
     lateinit var navigator: Navigator; private set
+    /** Low-battery warning and power saving. */
+    lateinit var battery: BatteryGuard; private set
     /** Kip's screen is in front. */
     @Volatile var kipShowing = false
-    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    /** A failure in one background job is logged, never a crash that takes Kip, the music and Muse down with it. */
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main + Guard.handler("app"))
 
     val provider: AgentProvider get() = muse
 
@@ -80,6 +83,7 @@ class CharmApp : Application() {
         startForegroundService(Intent(this, CharmService::class.java))
         updater = Updater(this)
         updater.schedule()
+        battery = BatteryGuard(this).also { it.start() }
     }
 
     fun ring(label: String) {
@@ -109,6 +113,14 @@ class CharmApp : Application() {
             addAction(Intent.ACTION_HEADSET_PLUG)
             addAction(android.bluetooth.BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
         })
+    }
+}
+
+/** Turns an uncaught failure in a coroutine into a log line and a telemetry event instead of a crash. */
+object Guard {
+    fun handler(where: String) = kotlinx.coroutines.CoroutineExceptionHandler { _, e ->
+        android.util.Log.e("Guard", "$where: ${e.javaClass.simpleName}", e)
+        try { Telemetry.event("caught", "${e.javaClass.name} in $where") } catch (_: Throwable) {}
     }
 }
 
