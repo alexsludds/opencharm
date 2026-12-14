@@ -39,7 +39,12 @@ class HomePlayer(private val activity: LauncherActivity, private val onShown: (B
     private val prev = glyph(Glyph.Kind.PREV) { if (isTalk()) player.seekBy(-15) else player.previous() }
     private val toggle = glyph(Glyph.Kind.PLAY) { player.toggle() }
     private val next = glyph(Glyph.Kind.NEXT) { if (isTalk()) player.seekBy(30) else player.next() }
+    /** An X to put the pill away, shown once the sound stops: the swipe and hold aren't easy to find. */
+    private val close = glyph(Glyph.Kind.CLOSE) { dismissed = true; update() } // glyph() already buzzed
     private var shownArt: String? = null
+    /** A screen (Maps, a player, settings) is open over Kip: the pill hides so it can't cover that screen's buttons. */
+    var covered = false
+        set(v) { if (field != v) { field = v; update() } }
     /** When playback last stopped (paused, ended, or before Kip started); null while playing. */
     private var idleSince: Long? = null
     /** Put away by hand: stays hidden until something plays. */
@@ -53,12 +58,12 @@ class HomePlayer(private val activity: LauncherActivity, private val onShown: (B
         orientation = HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
         setPadding(u(1.2), u(1.2), u(3.0), u(1.2))
         background = GradientDrawable().apply { cornerRadius = size * .1f; setColor(Color.argb(235, 28, 28, 30)) }
-        elevation = size * .02f
+        // No elevation: it would draw the pill over screens opened on top of Kip (it covered Maps' buttons).
         addView(art, LayoutParams(u(10.0), u(10.0)).apply { rightMargin = u(1.6) })
         addView(label, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        listOf(prev, toggle, next).forEach { addView(it, LayoutParams(u(8.5), u(8.5)).apply { leftMargin = u(.6) }) }
+        listOf(prev, toggle, next, close).forEach { addView(it, LayoutParams(u(8.5), u(8.5)).apply { leftMargin = u(.6) }) }
         art.setOnClickListener { Buzz.tick(context); openNowPlaying() }
-        listOf(this, art, label, prev, toggle, next).forEach { it.setOnLongClickListener { dismiss(); true } }
+        listOf(this, art, label, prev, toggle, next, close).forEach { it.setOnLongClickListener { dismiss(); true } }
         label.setOnClickListener { Buzz.tick(context); if (player.current != null) openNowPlaying() else resume() }
         player.listen { update() }
         update()
@@ -129,7 +134,7 @@ class HomePlayer(private val activity: LauncherActivity, private val onShown: (B
         val track = t ?: last?.track
         // Up while something plays, and for a few minutes after it stops; then Kip has the screen back.
         val idleFor = idleSince?.let { now - it }
-        val show = track != null && !dismissed && (idleFor == null || idleFor < LINGER_MS)
+        val show = track != null && !dismissed && !covered && (idleFor == null || idleFor < LINGER_MS)
         visibility = if (show) VISIBLE else GONE
         if (shown != show) { shown = show; onShown(show) }
         if (!show || track == null) return
@@ -137,9 +142,11 @@ class HomePlayer(private val activity: LauncherActivity, private val onShown: (B
         if (shownArt != track.art || art.drawable == null) { shownArt = track.art; app.sources.covers.into(art, track.art, u(10.0), track.title) }
         val playing = t != null
         label.text = if (playing) (if (isTalk() && app.sources.book != null && t!!.id.startsWith(Audiobookshelf.BOOK)) app.sources.book!!.title else t!!.title) else "Resume  ·  ${track.title}"
-        prev.visibility = if (playing) VISIBLE else GONE
-        next.visibility = if (playing) VISIBLE else GONE
+        val sounding = player.isPlaying
+        prev.visibility = if (playing && sounding) VISIBLE else GONE
+        next.visibility = if (playing && sounding) VISIBLE else GONE
         toggle.visibility = if (playing) VISIBLE else GONE
+        close.visibility = if (sounding) GONE else VISIBLE
         prev.setImageDrawable(if (isTalk()) Glyph(Glyph.Kind.BACK, Color.WHITE, 15) else Glyph(Glyph.Kind.PREV, Color.WHITE))
         next.setImageDrawable(if (isTalk()) Glyph(Glyph.Kind.FORWARD, Color.WHITE, 30) else Glyph(Glyph.Kind.NEXT, Color.WHITE))
         toggle.setImageDrawable(Glyph(if (player.isPlaying) Glyph.Kind.PAUSE else Glyph.Kind.PLAY, Color.WHITE))
