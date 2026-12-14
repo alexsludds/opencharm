@@ -13,7 +13,7 @@ import android.graphics.drawable.Drawable
  * play or skip symbols. Each is drawn in a unit box scaled to the drawable's bounds.
  */
 class Glyph(private val kind: Kind, color: Int, private val seconds: Int = 30) : Drawable() {
-    enum class Kind { PLAY, PAUSE, PREV, NEXT, BACK, FORWARD, LEFT, QUEUE, CHECK, DOWN, RESTART, MOON, SPEAKER, TRASH, CIRCLE, DISC, PERSON, SPARK, SHUFFLE, SEARCH, MIC, GEAR, CHAPTERS }
+    enum class Kind { PLAY, PAUSE, PREV, NEXT, BACK, FORWARD, LEFT, QUEUE, CHECK, DOWN, RESTART, MOON, SPEAKER, TRASH, CIRCLE, DISC, PERSON, SPARK, SHUFFLE, SEARCH, MIC, GEAR, CHAPTERS, CLOSE }
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; style = Paint.Style.FILL }
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color; style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
@@ -59,6 +59,7 @@ class Glyph(private val kind: Kind, color: Int, private val seconds: Int = 30) :
             Kind.LEFT -> c.drawPath(path { moveTo(.6f, .25f); lineTo(.35f, .5f); lineTo(.6f, .75f) }, line)
             Kind.QUEUE -> { for (v in listOf(.3f, .5f, .7f)) line(c, .2f, v, .6f, v); c.drawPath(path { moveTo(.68f, .56f); lineTo(.86f, .7f); lineTo(.68f, .84f); close() }, fill) }
             Kind.CHAPTERS -> { for (v in listOf(.28f, .5f, .72f)) { c.drawCircle(x(.24f), y(v), .05f * k, fill); line(c, .38f, v, .8f, v) } }
+            Kind.CLOSE -> { line(c, .3f, .3f, .7f, .7f); line(c, .7f, .3f, .3f, .7f) }
             Kind.CHECK -> c.drawPath(path { moveTo(.22f, .52f); lineTo(.42f, .72f); lineTo(.8f, .3f) }, line)
             Kind.DOWN -> { line(c, .5f, .18f, .5f, .62f); c.drawPath(path { moveTo(.3f, .44f); lineTo(.5f, .64f); lineTo(.7f, .44f) }, line); line(c, .25f, .82f, .75f, .82f) }
             Kind.SHUFFLE -> {

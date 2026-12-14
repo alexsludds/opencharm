@@ -484,6 +484,7 @@ class LauncherActivity : Activity(), PluginUi {
         if (secure) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         overlay = v
         root.addView(v)
+        homePlayer.covered = true
     }
 
     private fun closeOverlay() {
@@ -491,6 +492,7 @@ class LauncherActivity : Activity(), PluginUi {
         (overlay as? RoundScreen)?.release()
         overlay?.let { root.removeView(it) }
         overlay = null
+        homePlayer.covered = false
         window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
     }
 
