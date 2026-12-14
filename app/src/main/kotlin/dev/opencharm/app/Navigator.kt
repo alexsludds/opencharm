@@ -127,8 +127,8 @@ class Navigator(private val app: CharmApp, http: Http) {
     private val gps = object : LocationListener {
         override fun onLocationChanged(l: Location) = onFix(l)
         @Deprecated("Deprecated in Java") override fun onStatusChanged(p: String?, s: Int, b: Bundle?) {}
-        override fun onProviderEnabled(p: String?) { changed() }
-        override fun onProviderDisabled(p: String?) { changed() }
+        override fun onProviderEnabled(p: String) { changed() }
+        override fun onProviderDisabled(p: String) { changed() }
     }
 
     private fun onFix(l: Location) {
