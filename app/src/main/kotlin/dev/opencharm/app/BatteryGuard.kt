@@ -23,7 +23,9 @@ class BatteryGuard(private val app: CharmApp) {
 
     fun start() {
         app.registerReceiver(object : BroadcastReceiver() {
-            override fun onReceive(c: Context, i: Intent) = try { onBattery(i) } catch (e: Exception) { Log.w(TAG, "battery: ${e.javaClass.simpleName}") }
+            override fun onReceive(c: Context, i: Intent) {
+                try { onBattery(i) } catch (e: Exception) { Log.w(TAG, "battery: ${e.javaClass.simpleName}") }
+            }
         }, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
     }
 
