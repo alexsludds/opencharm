@@ -130,10 +130,8 @@ class Jellyfin(private val http: Http, val login: Login, private val deviceId: S
 
         /** Signs in with a password once; the returned [Login] holds a token instead. */
         fun signIn(http: Http, url: String, user: String, password: String, deviceId: String): Login {
-            val base = url.trim().trimEnd('/').let { if (it.startsWith("http")) it else "http://$it" }
             val body = buildJsonObject { put("Username", user); put("Pw", password) }.toString()
-            val r = try { http.send("POST", "$base/Users/AuthenticateByName", mapOf("Authorization" to auth(deviceId), "Content-Type" to "application/json"), body) }
-                catch (e: Exception) { throw LibraryException("Couldn't reach $base") }
+            val (base, r) = postSignIn(http, url, "/Users/AuthenticateByName", mapOf("Authorization" to auth(deviceId), "Content-Type" to "application/json"), body)
             if (r.code == 401) throw LibraryException("Jellyfin didn't accept that username and password")
             if (r.code !in 200..299) throw LibraryException("Jellyfin answered ${r.code}")
             val o = Json.parseToJsonElement(r.body).jsonObject
