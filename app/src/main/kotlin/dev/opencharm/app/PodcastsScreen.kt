@@ -24,11 +24,16 @@ class PodcastsScreen(activity: LauncherActivity, onClose: () -> Unit) : RoundScr
             note("Sign Kip in to Pocket Casts in Kip Hub on your Mac: Podcasts, under Add-ons, then Save changes.")
             openAppRow(Media.Kind.PODCASTS); return
         }
-        loadInto(get = { pc.shows() }) { shows ->
+        // Without a connection, what's on the watch is what there is.
+        loadInto(get = { pc.shows() }, failed = { _ ->
+            if (dl.onWatch().isEmpty()) false
+            else { list.addView(text("You're offline: here's what's on the watch", 3.2, alpha = 150, lines = 2).apply { setPadding(u(4.0), 0, u(4.0), u(1.5)) })
+                dl.onWatch().forEach { e -> episodeCard(e, list, showName = true) }; true }
+        }) { shows ->
             if (shows.isEmpty()) { note("You don't follow any shows yet. Follow some in Pocket Casts on your phone."); return@loadInto }
             grid(shows.map { s -> Tile(s.image, s.title, if (dl.isAuto(s.uuid)) Glyph.Kind.DOWN else null, GREEN_BADGE) { open { show(s) } } })
             list.addView(android.view.View(context), LinearLayout.LayoutParams(1, u(3.0)))
-            pills(Triple(Glyph.Kind.DOWN, "Downloads") { open { downloads(shows) } }, accent = Color.argb(36, 255, 255, 255))
+            pills(Triple(Glyph.Kind.DOWN, "On the watch") { open { downloads(shows) } }, accent = Color.argb(36, 255, 255, 255))
         }
     }
 
@@ -72,30 +77,36 @@ class PodcastsScreen(activity: LauncherActivity, onClose: () -> Unit) : RoundScr
 
     /** What's on the watch, and how auto-download behaves. */
     private fun downloads(shows: List<PocketCasts.Show>) {
-        header("Downloads")
+        header("On the watch")
+        val eps = dl.onWatch()
         val n = dl.downloaded().size
-        list.addView(text(if (n == 0) "Nothing on the watch yet" else "$n episodes on the watch · ${dl.usedMb()} MB", 3.6, alpha = 170))
-        list.addView(text(when { dl.running -> "Downloading…"; dl.lastAt > 0 -> dl.lastResult; else -> "" }, 3.2, alpha = 120).apply { setPadding(0, u(.6), 0, u(2.0)) })
+        list.addView(text(if (n == 0) "Nothing on the watch yet" else "$n episodes  ·  ${dl.usedMb()} MB", 3.8, bold = true))
+        list.addView(text(when { dl.running -> "Downloading…"; dl.lastAt > 0 -> dl.lastResult; else -> "" }, 3.0, alpha = 120).apply { setPadding(0, u(.4), 0, u(1.6)) })
+        eps.forEach { e -> episodeCard(e, list, showName = true) }
+        if (eps.size < n) list.addView(text("${n - eps.size} more without details yet", 3.0, alpha = 110))
+
+        list.addView(caption("Auto-download").apply { setPadding(0, u(4.0), 0, u(1.0)) })
         pills(Triple(Glyph.Kind.DOWN, "Check now") { sources.downloadNow { refresh() }; refresh() })
-        card("Keep ${dl.keep} per show", "Newest unplayed episodes; played ones are removed") { dl.keep = when (dl.keep) { 1 -> 2; 2 -> 3; 3 -> 5; else -> 1 }; refresh() }
+        card(if (dl.upNext) "Up Next: on" else "Up Next: off", "The first ${PodcastDownloads.UP_NEXT} episodes of your Up Next",
+            mark = if (dl.upNext) Glyph.Kind.CHECK else null, markColor = if (dl.upNext) GREEN else null) { dl.upNext = !dl.upNext; if (dl.upNext) sources.downloadNow { refresh() }; refresh() }
+        card("Keep ${dl.keep} per show", "Newest unplayed episodes of each show below") { dl.keep = when (dl.keep) { 1 -> 2; 2 -> 3; 3 -> 5; else -> 1 }; refresh() }
         card(if (dl.wifiOnly) "Wi-Fi only" else "Wi-Fi and mobile data", "Tap to change") { dl.wifiOnly = !dl.wifiOnly; refresh() }
-        list.addView(caption("Shows that download").apply { setPadding(0, u(4.0), 0, u(1.0)) })
-        list.addView(text("Each keeps its newest ${dl.keep} unplayed episodes. Kip checks every 3 hours and removes ones you've played.", 3.0, alpha = 120, lines = 4)
-            .apply { setPadding(u(4.0), 0, u(4.0), u(1.0)) })
-        grid(shows.map { s -> Tile(s.image, s.title, if (dl.isAuto(s.uuid)) Glyph.Kind.CHECK else null) {
+        list.addView(text("Kip checks every 3 hours and removes episodes once you've played them. Ones you download yourself stay until played.", 3.0, alpha = 120, lines = 4)
+            .apply { setPadding(u(4.0), u(1.0), u(4.0), u(1.0)) })
+
+        list.addView(caption("Shows").apply { setPadding(0, u(3.0), 0, u(1.0)) })
+        val allOn = shows.isNotEmpty() && shows.all { dl.isAuto(it.uuid) }
+        pills(Triple(if (allOn) Glyph.Kind.CIRCLE else Glyph.Kind.CHECK, if (allOn) "None" else "All shows") {
+            shows.forEach { dl.setAuto(it.uuid, !allOn) }; if (!allOn) sources.downloadNow { refresh() }; refresh()
+        }, accent = Color.argb(36, 255, 255, 255))
+        grid(shows.map { s -> Tile(s.image, s.title, if (dl.isAuto(s.uuid)) Glyph.Kind.CHECK else null, GREEN_BADGE) {
             dl.setAuto(s.uuid, !dl.isAuto(s.uuid)); refresh()
         } })
-        val pc = sources.podcasts ?: return
-        val on = dl.downloaded().toSet()
-        if (on.isEmpty()) return
-        list.addView(caption("On the watch").apply { setPadding(0, u(4.0), 0, u(1.0)) })
-        val eps = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        list.addView(eps, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        // Downloads only know their episode id: look them up among the shows that have some.
-        loadInto(eps, { (dl.shows() + shows.map { it.uuid }).distinct().flatMap { id -> try { pc.episodes(id, 15) } catch (_: Exception) { emptyList() } }.filter { it.uuid in on }.distinctBy { it.uuid } }) { found ->
-            found.forEach { e -> episodeCard(e, eps, showName = true) }
-            if (found.size < on.size) eps.addView(text("${on.size - found.size} more from older episodes", 3.0, alpha = 110))
-        }
+        if (n > 0) list.addView(text("Remove everything from the watch", 3.2, alpha = 130).apply {
+            setPadding(0, u(4.0), 0, u(2.0)); isClickable = true
+            setOnLongClickListener { dl.deleteAll(); Buzz.tick(context); refresh(); true }
+            setOnClickListener { android.widget.Toast.makeText(context, "Hold to remove all ${n} episodes", android.widget.Toast.LENGTH_SHORT).show() }
+        })
     }
 
     /** Hold an episode: everything you can do with it, as big squares. */

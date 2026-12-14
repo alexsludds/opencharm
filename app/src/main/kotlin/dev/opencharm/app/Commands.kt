@@ -93,9 +93,12 @@ class CharmCommands(private val app: CharmApp) : CommandHandler {
             put("optional", buildJsonObject { put("mood", param("string", "One of: done, nudge, think, search, email, cal, weather, music, note, home, nav, error.")) })
         })
         put("charm.media", buildJsonObject {
-            put("description", "Control audio on the charm: play, pause, next, skip forward or back, or open its music (Jellyfin), podcast or audiobook app.")
-            put("required", buildJsonObject { put("action", param("string", "One of: play, pause, next, forward, back, music, podcasts, audiobooks.")) })
-            put("optional", buildJsonObject { put("seconds", param("integer", "For forward or back; default 30.")) })
+            put("description", "Control audio on the charm: play, pause, next, skip forward or back; play the newest podcast episode, resume the audiobook in progress or whatever was last played; set the speed or a sleep timer; or open its music, podcast or audiobook screen.")
+            put("required", buildJsonObject { put("action", param("string", "One of: play, pause, next, forward, back, latest_podcast, resume_book, resume_last, speed, sleep, music, podcasts, audiobooks.")) })
+            put("optional", buildJsonObject {
+                put("seconds", param("integer", "For forward or back (default 30); for sleep, how long until it stops (0: at the end of this episode, -1: turn the timer off)."))
+                put("rate", param("number", "For speed: 0.5 to 3, where 1 is normal."))
+            })
         })
         put("charm.maps.walk", buildJsonObject {
             put("description", "Walking directions on the charm, turn by turn with a buzz on the wrist before each turn. Use for 'walk me to', 'directions to', 'how do I get to' on foot. Searches near the user.")
@@ -135,9 +138,26 @@ class CharmCommands(private val app: CharmApp) : CommandHandler {
                     when (s("action")) {
                         "play" -> app.media.play(); "pause" -> app.media.pause(); "next" -> app.media.next()
                         "forward" -> app.media.seekBy(secs); "back" -> app.media.seekBy(-secs)
-                        "podcasts", "music", "audiobooks" -> {
-                            val kind = when (s("action")) { "music" -> Media.Kind.MUSIC; "podcasts" -> Media.Kind.PODCASTS; else -> Media.Kind.BOOKS }
-                            if (!app.media.open(kind)) return fail("no ${kind.label.lowercase()} app is installed on the charm")
+                        "latest_podcast", "resume_book", "resume_last" -> {
+                            val (state, said) = app.offline.listen(s("action")!!.substringAfter('_').let { if (it == "podcast") "podcast" else if (it == "book") "book" else "last" })
+                            if (state == States.confused) return fail(said)
+                            return ok { put("playing", said) }
+                        }
+                        "speed" -> {
+                            val t = app.sources.player.current ?: return fail("nothing is playing on the charm")
+                            val r = ((params["rate"] as? JsonPrimitive)?.contentOrNull?.toFloatOrNull() ?: return fail("rate must be a number")).coerceIn(.5f, 3f)
+                            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { app.sources.setSpeed(app.sources.kindOf(t), r) }
+                        }
+                        "sleep" -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                            val p = app.sources.player
+                            when { secs < 0 -> p.sleepOff(); secs == 0L -> p.sleepAfterThis(); else -> p.sleepIn(((secs + 59) / 60).toInt()) }
+                        }
+                        "podcasts", "music", "audiobooks" -> kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                            val a = LauncherActivity.live?.get()
+                            when {
+                                a == null -> { val kind = when (s("action")) { "music" -> Media.Kind.MUSIC; "podcasts" -> Media.Kind.PODCASTS; else -> Media.Kind.BOOKS }; app.media.open(kind) }
+                                s("action") == "music" -> a.showLibrary(); s("action") == "podcasts" -> a.showPodcasts(); else -> a.showBooks()
+                            }
                         }
                         else -> return fail("action must be play, pause, next, forward, back, music, podcasts or audiobooks")
                     }

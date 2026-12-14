@@ -108,11 +108,18 @@ abstract class RoundScreen(protected val activity: LauncherActivity, private val
     fun back(): Boolean {
         if (nowPage != null) { closeNowPlaying(); return true }
         if (pages.size <= 1) return false
-        pages.removeAt(pages.size - 1); pages.last().show(); scroll.scrollTo(0, 0)
+        pages.removeAt(pages.size - 1); pages.last().show(); scroll.scrollTo(0, 0); slideIn(-1)
         return true
     }
 
-    protected fun open(show: () -> Unit) { pages.add(Page(show)); show(); scroll.scrollTo(0, 0) }
+    protected fun open(show: () -> Unit) { pages.add(Page(show)); show(); scroll.scrollTo(0, 0); if (pages.size > 1) slideIn(1) }
+
+    /** A new page slides in from the side it came from: from the right going in, from the left going back. */
+    private fun slideIn(from: Int) {
+        list.animate().cancel()
+        list.translationX = from * size * .18f; list.alpha = 0f
+        list.animate().translationX(0f).alpha(1f).setDuration(200).setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+    }
     protected fun refresh() { val y = scroll.scrollY; pages.lastOrNull()?.show?.invoke(); scroll.post { scroll.scrollTo(0, y) } }
 
     /** Clears the list for a new page; [title] is the small heading at the top of the circle. */
@@ -256,13 +263,31 @@ abstract class RoundScreen(protected val activity: LauncherActivity, private val
     }
 
     /** Shows a spinner line, fetches in the background, then [render]s the result, or says what went wrong. */
-    protected fun <T> loadInto(into: LinearLayout = list, get: () -> T, render: (T) -> Unit) {
-        val loading = text("Loading…", 3.6, alpha = 110).apply { setPadding(0, u(3.0), 0, u(3.0)) }
+    protected fun <T> loadInto(into: LinearLayout = list, get: () -> T, failed: ((String?) -> Boolean)? = null, render: (T) -> Unit) {
+        // Grey tiles that breathe while the page loads, in place of a "Loading…" line.
+        val loading = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(0, u(1.0), 0, u(1.0))
+            val side = u(25.0); val gap = u(2.2)
+            repeat(2) {
+                addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
+                    repeat(3) { addView(View(context).apply { background = GradientDrawable().apply { cornerRadius = uf(3.2); setColor(Color.argb(40, 255, 255, 255)) } },
+                        LinearLayout.LayoutParams(side, side).apply { setMargins(gap / 2, gap / 2, gap / 2, gap / 2) }) }
+                })
+            }
+            android.animation.ObjectAnimator.ofFloat(this, "alpha", .35f, 1f).apply {
+                duration = 700; repeatMode = android.animation.ValueAnimator.REVERSE; repeatCount = android.animation.ValueAnimator.INFINITE
+            }.also { a -> addOnAttachStateChangeListener(object : OnAttachStateChangeListener {
+                override fun onViewAttachedToWindow(v: View) = a.start()
+                override fun onViewDetachedFromWindow(v: View) = a.cancel()
+            }) }
+        }
         into.addView(loading)
         val gen = generation
         sources.fetch(get) { r, err ->
             if (gen != generation) return@fetch
             into.removeView(loading)
+            if (r == null && failed?.invoke(err) == true) return@fetch
             if (r == null) into.addView(text(err ?: "Something went wrong", 3.8, alpha = 170, lines = 4).apply { setPadding(u(3.0), u(3.0), u(3.0), u(3.0)) })
             else { render(r); scroll.refish() }
         }
@@ -321,11 +346,62 @@ abstract class RoundScreen(protected val activity: LauncherActivity, private val
 
     // ------------------------------------------------------------------ Now Playing
 
+    private fun fmtSpeed(s: Float) = if (s == s.toInt().toFloat()) "${s.toInt()}" else "%.1f".format(s).trimEnd('0')
+
+    /** Speed for this kind of listening, and skip-silence. */
+    private fun speedPage() {
+        header("Speed")
+        val t = player.current ?: return
+        val k = sources.kindOf(t)
+        val now = sources.speed(k)
+        KipPlayer.SPEEDS.forEach { s ->
+            card("${fmtSpeed(s)}×", if (s == 1f) "Normal" else null, mark = if (kotlin.math.abs(s - now) < .01f) Glyph.Kind.CHECK else null, highlight = kotlin.math.abs(s - now) < .01f) {
+                sources.setSpeed(k, s); back(); openNowPlaying()
+            }
+        }
+        if (k != Sources.Kind.MUSIC) {
+            val on = sources.skipSilence(k)
+            card(if (on) "Skip silence: on" else "Skip silence: off", "Races through quiet gaps", mark = if (on) Glyph.Kind.CHECK else null, markColor = if (on) GREEN else null) {
+                sources.setSkipSilence(k, !on); refresh()
+            }
+        }
+    }
+
+    private fun sleepPage() {
+        header("Sleep timer")
+        val on = player.sleepAt > 0 || player.sleepAtEnd
+        if (on) card("Turn off", if (player.sleepAt > 0) "${clock(player.sleepLeftMs)} left" else "At the end of this") { player.sleepOff(); back(); openNowPlaying() }
+        for (m in listOf(5, 15, 30, 45, 60)) card("$m minutes") { player.sleepIn(m); back(); openNowPlaying() }
+        card("End of this ${if (prefix == dev.opencharm.library.Audiobookshelf.BOOK) "file" else "episode"}") { player.sleepAfterThis(); back(); openNowPlaying() }
+    }
+
+    /** Where the sound goes: the watch speaker, or one of the paired earbuds and speakers. */
+    private fun outputPage() {
+        header("Play on")
+        val e = app.earbuds
+        val active = e.connectedDevice()
+        card("Watch speaker", null, mark = if (active == null) Glyph.Kind.CHECK else null, highlight = active == null) {
+            e.useSpeaker(); android.widget.Toast.makeText(context, "Playing on the watch", android.widget.Toast.LENGTH_SHORT).show(); back(); openNowPlaying()
+        }
+        e.audioDevices().forEach { d ->
+            val here = d.address == active?.address
+            card(d.name ?: "Earbuds", if (here) "Connected" else "Tap to connect", mark = if (here) Glyph.Kind.CHECK else null, markColor = if (here) GREEN else null, highlight = here) {
+                if (!here) { e.connectTo(d); android.widget.Toast.makeText(context, "Connecting…", android.widget.Toast.LENGTH_SHORT).show() }
+                back(); openNowPlaying()
+            }
+        }
+        list.addView(text("Pair new earbuds", 3.4, alpha = 130).apply {
+            setPadding(0, u(4.0), 0, u(2.0)); isClickable = true
+            setOnClickListener { onClose(); activity.openOutside(android.content.Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS)) }
+        })
+    }
+
     fun openNowPlaying() {
         if (nowPage != null || !playingHere) return
         val p = NowPlaying()
         nowPage = p
         addView(p, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        p.isFocusable = true; p.isFocusableInTouchMode = true; p.requestFocus()
         p.alpha = 0f; p.scaleX = .92f; p.scaleY = .92f
         p.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(220).start()
         mini.update()
@@ -351,6 +427,40 @@ abstract class RoundScreen(protected val activity: LauncherActivity, private val
         private val play = ImageView(context)
         private var accent = ACCENT
         private var shownArt: String? = null
+        private var sleepBtn: View? = null
+        private var volumeUntil = 0L
+        private val speedBtn = TextView(context).apply {
+            gravity = Gravity.CENTER; setTextColor(Color.argb(220, 255, 255, 255)); setTextSize(TypedValue.COMPLEX_UNIT_PX, uf(3.0))
+            typeface = Typeface.DEFAULT_BOLD
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.argb(34, 255, 255, 255)) }
+            isClickable = true
+            setOnClickListener {
+                Buzz.tick(context)
+                val t = player.current ?: return@setOnClickListener
+                val k = sources.kindOf(t)
+                val now = sources.speed(k)
+                val next = KipPlayer.SPEEDS.firstOrNull { it > now + .01f } ?: KipPlayer.SPEEDS.first()
+                sources.setSpeed(k, next); update()
+            }
+            setOnLongClickListener { Buzz.tick(context); closeNowPlaying(); open { speedPage() }; true }
+        }
+
+        /** The crown turns the volume while Now Playing is up. */
+        override fun onGenericMotionEvent(e: MotionEvent): Boolean {
+            if (e.action != MotionEvent.ACTION_SCROLL) return super.onGenericMotionEvent(e)
+            val d = -e.getAxisValue(MotionEvent.AXIS_SCROLL).let { if (it == 0f) e.getAxisValue(MotionEvent.AXIS_VSCROLL) else it }
+            if (d == 0f) return false
+            changeVolume(if (d > 0) 1 else -1)
+            return true
+        }
+
+        fun changeVolume(step: Int) {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+            am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, if (step > 0) android.media.AudioManager.ADJUST_RAISE else android.media.AudioManager.ADJUST_LOWER, 0)
+            Buzz.tick(context)
+            volumeUntil = android.os.SystemClock.uptimeMillis() + 1500
+            update()
+        }
 
         init {
             isClickable = true
@@ -362,7 +472,7 @@ abstract class RoundScreen(protected val activity: LauncherActivity, private val
             val col = LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
                 setPadding(u(14.0), u(11.0), u(14.0), 0)
-                val side = u(30.0)
+                val side = u(26.0)
                 addView(art.apply {
                     scaleType = ImageView.ScaleType.CENTER_CROP
                     outlineProvider = object : ViewOutlineProvider() { override fun getOutline(v: View, o: Outline) = o.setRoundRect(0, 0, v.width, v.height, uf(3.5)) }
@@ -378,10 +488,18 @@ abstract class RoundScreen(protected val activity: LauncherActivity, private val
                         LinearLayout.LayoutParams(u(17.0), u(17.0)).apply { setMargins(u(3.0), 0, u(3.0), 0) })
                     addView(round(fwd, u(13.0)) { if (skipForward == 0) player.next() else nowSeek(nowPosition() + skipForward * 1000L) })
                 })
-                nowExtra()?.let { (g, go) -> addView(round(Glyph(g, Color.argb(200, 255, 255, 255)), u(10.0), go).apply { (layoutParams as LinearLayout.LayoutParams).topMargin = u(1.2) }) }
+                // Small buttons: this screen's own (queue, chapters), then speed, sleep and where the sound goes.
+                addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(0, u(1.4), 0, 0)
+                    fun small(v: View) = addView(v, LinearLayout.LayoutParams(u(9.5), u(9.5)).apply { setMargins(u(.8), 0, u(.8), 0) })
+                    nowExtra()?.let { (g, go) -> small(round(Glyph(g, Color.argb(210, 255, 255, 255)), u(9.5), go)) }
+                    if (skipForward != 0) small(speedBtn)
+                    small(round(Glyph(Glyph.Kind.MOON, Color.argb(210, 255, 255, 255)), u(9.5)) { closeNowPlaying(); open { sleepPage() } }.also { sleepBtn = it })
+                    small(round(Glyph(Glyph.Kind.SPEAKER, Color.argb(210, 255, 255, 255)), u(9.5)) { closeNowPlaying(); open { outputPage() } })
+                })
             }
             addView(col, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-            ring.onSeek = { f -> nowSeek((nowDuration() * f).toLong()) }
+            ring.onSeek = { f -> Buzz.tick(context); nowSeek((nowDuration() * f).toLong()) }
             update()
         }
 
@@ -406,7 +524,18 @@ abstract class RoundScreen(protected val activity: LauncherActivity, private val
             title.text = player.error ?: nowTitle()
             sub.text = nowSubtitle()
             val pos = nowPosition(); val dur = nowDuration()
-            time.text = if (dur > 0) "${clock(pos)}  ·  -${clock(dur - pos)}" else clock(pos)
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+            time.text = when {
+                android.os.SystemClock.uptimeMillis() < volumeUntil ->
+                    "Volume ${am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)} of ${am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)}"
+                player.sleepAt > 0 -> "Sleep in ${clock(player.sleepLeftMs)}  ·  -${clock(dur - pos)}"
+                player.sleepAtEnd -> "Sleep at the end  ·  -${clock(dur - pos)}"
+                dur > 0 -> "${clock(pos)}  ·  -${clock(dur - pos)}"
+                else -> clock(pos)
+            }
+            speedBtn.text = "${fmtSpeed(player.speed)}×"
+            sleepBtn?.alpha = if (player.sleepAt > 0 || player.sleepAtEnd) 1f else .75f
+            (sleepBtn?.background as? GradientDrawable)?.setColor(if (player.sleepAt > 0 || player.sleepAtEnd) Color.argb(90, 255, 255, 255) else Color.argb(34, 255, 255, 255))
             ring.fraction = if (dur > 0) pos.toFloat() / dur else 0f
             play.setImageDrawable(Glyph(if (player.isPlaying) Glyph.Kind.PAUSE else Glyph.Kind.PLAY, Color.BLACK))
             if (play.background == null) play.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(accent) }

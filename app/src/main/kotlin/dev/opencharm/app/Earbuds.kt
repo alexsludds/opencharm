@@ -36,6 +36,8 @@ class Earbuds(private val context: Context) {
     private var a2dp: BluetoothA2dp? = null
     private var headset: BluetoothHeadset? = null
     private var lastTry = 0L
+    /** After you pick the watch speaker, Kip leaves the earbuds alone for a while. */
+    private var speakerUntil = 0L
     private var scanning = false
     private var lastNearby = 0L
 
@@ -89,6 +91,7 @@ class Earbuds(private val context: Context) {
         val a = adapter ?: return false
         if (!a.isEnabled || connected) return false
         val now = SystemClock.elapsedRealtime()
+        if (why != "tile" && now < speakerUntil) return false
         if (!force && now - lastTry < RETRY_MS) return false
         val d = target() ?: return false
         lastTry = now
@@ -99,6 +102,31 @@ class Earbuds(private val context: Context) {
             catch (e: Exception) { Log.w("Earbuds", "connect: ${e.javaClass.simpleName}") }
         }
         return true
+    }
+
+    /** Paired earbuds, headphones and speakers. */
+    fun audioDevices(): List<BluetoothDevice> = try {
+        adapter?.bondedDevices.orEmpty().filter { it.bluetoothClass?.majorDeviceClass == BluetoothClass.Device.Major.AUDIO_VIDEO }.sortedBy { it.name ?: "" }
+    } catch (_: SecurityException) { emptyList() }
+
+    fun connectedDevice(): BluetoothDevice? = a2dp?.connectedDevices?.firstOrNull()
+
+    /** Switches the sound to [d]. */
+    fun connectTo(d: BluetoothDevice) {
+        connectedDevice()?.takeIf { it.address != d.address }?.let { call("disconnect", it) }
+        prefs.edit().putString("last", d.address).apply()
+        speakerUntil = 0
+        call("connect", d)
+    }
+
+    /** Back to the watch's own speaker: lets go of the earbuds (they go back to your phone). */
+    fun useSpeaker() { a2dp?.connectedDevices.orEmpty().forEach { call("disconnect", it) }; speakerUntil = SystemClock.elapsedRealtime() + 30 * 60_000L }
+
+    private fun call(method: String, d: BluetoothDevice) {
+        for (p in listOfNotNull<BluetoothProfile>(a2dp, headset)) {
+            try { p.javaClass.getMethod(method, BluetoothDevice::class.java).invoke(p, d) }
+            catch (e: Exception) { Log.w("Earbuds", "$method: ${e.javaClass.simpleName}") }
+        }
     }
 
     /** Listens for AirPods coming out of their case, while the screen is on and none are connected. */

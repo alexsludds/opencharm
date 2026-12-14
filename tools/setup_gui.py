@@ -12,7 +12,7 @@ After the first wired setup the hub also works over Wi-Fi: Kip gives it a key ov
 ~/.opencharm/hub.json (readable only by you), and the hub then talks to Kip on port 8788 of the watch.
 Actions that need the cable (first setup, Jellify sign-in) are marked and only run while it's connected.
 """
-import html, json, os, re, secrets, shutil, subprocess, sys, tempfile, threading, time, urllib.request
+import base64, html, json, os, re, secrets, shutil, subprocess, sys, tempfile, threading, time, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 RAW = "https://raw.githubusercontent.com/alexsludds/opencharm/main/tools/setup.sh"
@@ -149,7 +149,11 @@ def hub_status():
         threading.Thread(target=remember_watch, daemon=True).start()
     st = parse_kv(kip("status")) if how else {}
     adds = {k: v == "1" for k, v in (p.split("=") for p in kip("addons")[3:].split(",") if "=" in p)} if how else {}
-    return {"link": how, "host": host, "status": st, "addons": adds, "remembered": bool(load_config().get("key"))}
+    listen = parse_kv(kip("listening")) if how else {}
+    if listen.get("last"):
+        try: listen["last"] = base64.b64decode(listen["last"]).decode("utf-8", "replace")
+        except Exception: listen["last"] = ""
+    return {"link": how, "host": host, "status": st, "addons": adds, "listening": listen, "remembered": bool(load_config().get("key"))}
 
 
 def save_settings(v):
@@ -275,9 +279,10 @@ button{font:inherit;cursor:pointer}.pw{position:relative}.pw input{padding-right
 #tplink{padding:10px 0 14px 30px;border-bottom:1px solid var(--line)}#todo ul{margin:6px 0 0;padding-left:20px}#todo li{margin:4px 0}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.55 ui-monospace,Menlo,monospace;margin:12px 0 0}:focus-visible{outline:2px solid var(--go);outline-offset:2px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 22px;margin-bottom:16px}.card b{font-weight:650}.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:7px;background:#999}.dot.usb,.dot.wifi{background:#3a9a4a}
-.tag{display:inline-block;font-size:12px;font-weight:600;color:var(--soft);border:1px solid var(--line);border-radius:6px;padding:0 6px;margin-left:6px;vertical-align:1px}.facts{color:var(--soft);font-size:14px;margin-top:4px}
+.tag{display:inline-block;font-size:12px;font-weight:600;color:var(--soft);border:1px solid var(--line);border-radius:6px;padding:0 6px;margin-left:6px;vertical-align:1px}.facts{color:var(--soft);font-size:14px;margin-top:4px}.sync{width:100%;border-collapse:collapse;margin-top:6px;font-size:14px}.sync td{padding:3px 0}.sync td+td{text-align:right;color:var(--soft)}
 </style><main><h1>Kip Hub</h1><p>Set up the watch, or come back any time to change its settings, logins and add-ons. What you type goes straight to the watch and isn't saved on this computer.</p>
 <section class="card" aria-live="polite"><div><span class="dot" id="ldot"></span><b id="lname">Looking for the watch…</b></div><div class="facts" id="facts"></div></section>
+<section class="card" id="listen" hidden><b>Listening</b><table class="sync"></table><div class="facts" id="dl"></div></section>
 <form id="f" autocomplete="off"><label for="wifi">Wi-Fi network</label><select id="wifi"><option value="">Looking for networks…</option></select>
 <button type="button" class="link" id="again">Look again</button>
 <div id="other" hidden><label for="name">Network name</label><input id="name" autocapitalize="off" spellcheck="false"></div>
@@ -337,6 +342,14 @@ $("f").onsubmit=async e=>{e.preventDefault();const b={wifi:$("wifi").value==="\\
  if(!b.wifi&&!confirm("No Wi-Fi network chosen. Continue without one?"))return;
  $("go").disabled=true;try{await api("start",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)})}catch(e){$("go").disabled=false;alert("The setup window lost its connection. Open it again.");return}
  $("go").disabled=false;$("f").hidden=true;$("out").hidden=false;$("back").hidden=true;$("status").textContent="Setting up…";poll()};
+function ago(ms){ms=+ms;if(ms<0)return"not signed in";if(!ms)return"not yet";const m=Math.round((Date.now()-ms)/60000);
+ return m<1?"just now":m<60?m+" min ago":m<1440?Math.round(m/60)+" h ago":Math.round(m/1440)+" days ago"}
+function showListening(l){const box=$("listen");if(!("music" in l)){box.hidden=true;return}box.hidden=false;
+ const t=box.querySelector("table");t.textContent="";
+ for(const [k,n] of [["music","Jellyfin"],["books","Audiobookshelf"],["podcasts","Pocket Casts"]]){const tr=t.insertRow();tr.insertCell().textContent=n;tr.insertCell().textContent="synced "+ago(l[k]).replace("synced not","not")}
+ const bits=[(l.episodes||0)+" episodes on the watch ("+(l.mb||0)+" MB)","auto-download "+(+l.auto?l.auto+" shows":"off")+(l.upnext==="true"?" + Up Next":""),
+  "keeps "+(l.keep||2)+" per show"+(l.wifionly==="true"?", Wi-Fi only":""),"last checked "+ago(l.checked)];
+ if(l.last)bits.push("last played: "+l.last+" ("+ago(l.lastat)+")");$("dl").textContent=bits.join(" · ")}
 async function poll(){let r;try{r=await api("progress")}catch(e){$("status").textContent="The setup window was closed.";return}
  $("log").textContent=r.log.trim();if(r.state==="running"){if(/Waiting for the Muse app/.test(r.log))$("status").textContent="Now add the watch in the Muse app";
  if(/Sign in to your Google account on the watch now/.test(r.log)&&!/Signed in to Google/.test(r.log.split("Sign in to your Google")[1]||""))$("status").textContent="Now sign in to Google on the watch";
@@ -349,6 +362,7 @@ let linkNow=null;
 async function hub(){let r;try{r=await api("hub")}catch(e){$("lname").textContent="The hub was closed. Open it again.";return}
  const st=r.status||{};linkNow=r.link;$("ldot").className="dot "+(r.link||"");
  $("lname").textContent=r.link==="usb"?"Connected by cable":r.link==="wifi"?"Connected over Wi-Fi ("+r.host+")":r.remembered?"Watch not found. Is it on and on Wi-Fi?":"Watch not found. Put it on the cradle for the first setup.";
+ showListening(r.listening||{});
  $("facts").textContent=r.link?["Battery "+(st.battery||"?")+"%"+(st.charging==="true"?", charging":""),"build "+(st.build||"?"),"Muse "+(st.muse||"?").toLowerCase(),st.wifi==="true"?"on Wi-Fi":"no Wi-Fi"].join(" · "):"";
  const usb=r.link==="usb";$("go").disabled=!usb;for(const[,,,ks]of LOGINS)for(const k of ks)$(k).disabled=!usb;$("save").disabled=!r.link;
  $("addonly").hidden=!r.link;
