@@ -18,57 +18,108 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
-/** Kasa lights: directly on home Wi-Fi, through TP-Link's cloud otherwise. */
+/**
+ * Kasa lights: directly on home Wi-Fi, through TP-Link's cloud otherwise. Fast by design: the devices
+ * found last time are switched straight away, all at once, and the list is refreshed afterwards in the
+ * background; only a device that doesn't answer sends Kip looking again. The cloud login is kept too.
+ */
 class Lights(private val context: Context, private val store: SecureStore, private val settings: Settings) {
-    private val local = KasaLocal()
-    private var cache: List<KasaDevice> = emptyList()
+    private val local = KasaLocal(timeoutMs = 900)
+    @Volatile private var cache: List<KasaDevice> = emptyList()
+    @Volatile private var cachedAt = 0L
+    @Volatile private var cloudSession: KasaCloud? = null
+    @Volatile private var cloudDevices: List<KasaCloud.CloudDevice> = emptyList()
+    private val pool = java.util.concurrent.Executors.newFixedThreadPool(6)
+
+    // Find the lights as Kip starts, so the first tap doesn't wait for a search.
+    init { if (settings.kasaHosts.isNotEmpty()) pool.execute { runCatching { devices() } } }
 
     suspend fun list(): List<String> = withContext(Dispatchers.IO) {
-        val local = localDevices()
+        val local = devices()
         if (local.isNotEmpty()) local.flatMap { d -> if (d.children.isEmpty()) listOf(d.alias) else d.children.map { it.alias } }
-        else cloud()?.devices()?.map { it.alias } ?: emptyList()
+        else cloud()?.let { cloudList(it) }?.map { it.alias } ?: emptyList()
     }
 
     /** Returns the name of what was switched. */
     suspend fun set(name: String, on: Boolean): String = withContext(Dispatchers.IO) {
-        val devs = localDevices()
-        val hit = KasaLocal.match(devs, name)
-        if (hit != null) {
-            local.setPower(hit.first, on, hit.second)
-            return@withContext hit.second?.let { id -> hit.first.children.first { it.id == id }.alias } ?: hit.first.alias
+        if (onWifi()) {
+            for (fresh in listOf(false, true)) {
+                val devs = devices(fresh)
+                val hit = KasaLocal.match(devs, name) ?: continue
+                try {
+                    local.setPower(hit.first, on, hit.second)
+                    return@withContext hit.second?.let { id -> hit.first.children.first { it.id == id }.alias } ?: hit.first.alias
+                } catch (e: Exception) { if (fresh) throw e }  // moved to a new address: look again once
+            }
         }
-        val c = cloud() ?: throw IllegalStateException(if (devs.isEmpty()) "No Kasa lights found. Add your TP-Link login in settings." else "No light called $name")
-        val list = c.devices()
+        val c = cloud() ?: throw IllegalStateException(if (cache.isEmpty()) "No Kasa lights found. Add your TP-Link login in settings." else "No light called $name")
+        val list = cloudList(c)
         val dev = list.firstOrNull { it.alias.equals(name, true) } ?: list.firstOrNull { it.alias.contains(name, true) || name.contains(it.alias, true) }
             ?: throw IllegalStateException("No light called $name")
         c.setPower(dev, on, dev.model.startsWith("KL") || dev.model.startsWith("LB"))
         dev.alias
     }
 
-    /** Every light and plug at once (the panel's Lights tile). */
-    suspend fun setAll(on: Boolean): Int = list().count { name -> runCatching { set(name, on) }.isSuccess }
+    /** Every light and plug at once (the panel's Lights tile): all switched in parallel. */
+    suspend fun setAll(on: Boolean): Int = withContext(Dispatchers.IO) {
+        if (onWifi()) {
+            var devs = devices()
+            var n = switchAll(devs, on)
+            if (n < devs.size || devs.isEmpty()) { devs = devices(fresh = true); n = switchAll(devs, on) }  // someone didn't answer: look again
+            if (n > 0) return@withContext n
+        }
+        val c = cloud() ?: return@withContext 0
+        val list = cloudList(c)
+        list.map { d -> pool.submit<Boolean> { runCatching { c.setPower(d, on, d.model.startsWith("KL") || d.model.startsWith("LB")) }.isSuccess } }.count { it.get() }
+    }
 
-    private fun localDevices(): List<KasaDevice> {
+    private fun switchAll(devs: List<KasaDevice>, on: Boolean): Int =
+        devs.map { d -> pool.submit<Boolean> { runCatching { local.setPower(d, on) }.isSuccess } }.count { it.get() }
+
+    private fun onWifi(): Boolean {
         val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
-        if (!wifi.isWifiEnabled || wifi.connectionInfo?.networkId == -1) return emptyList()
+        return wifi.isWifiEnabled && wifi.connectionInfo?.networkId != -1
+    }
+
+    /** The devices on this network: last time's straight away, refreshed in the background when old. */
+    private fun devices(fresh: Boolean = false): List<KasaDevice> {
+        if (!onWifi()) return emptyList()
+        if (!fresh && cache.isNotEmpty()) {
+            if (System.currentTimeMillis() - cachedAt > REFRESH_MS) pool.execute { runCatching { lookUp() } }
+            return cache
+        }
+        if (!fresh && cache.isEmpty() && settings.kasaHosts.isNotEmpty()) {
+            // After a restart: ask the remembered addresses, all at once.
+            val known = settings.kasaHosts.map { h -> pool.submit<KasaDevice?> { try { local.info(h) } catch (_: Exception) { null } } }.mapNotNull { it.get() }
+            if (known.size == settings.kasaHosts.size) { cache = known; cachedAt = System.currentTimeMillis(); return known }
+        }
+        return lookUp()
+    }
+
+    private fun lookUp(): List<KasaDevice> {
+        val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
         val lock = wifi.createMulticastLock("kasa").apply { setReferenceCounted(false); acquire() }
         try {
-            val known = settings.kasaHosts.mapNotNull { h -> try { local.info(h) } catch (e: Exception) { null } }
-            val found = if (known.size == settings.kasaHosts.size && known.isNotEmpty()) known else local.discover()
-            if (found.isNotEmpty()) { cache = found; settings.kasaHosts = found.map { it.host }.toSet() }
+            val found = local.discover(waitMs = 1200)
+            if (found.isNotEmpty()) { cache = found; cachedAt = System.currentTimeMillis(); settings.kasaHosts = found.map { it.host }.toSet() }
             return found.ifEmpty { cache }
         } finally { lock.release() }
     }
 
     private fun cloud(): KasaCloud? {
+        cloudSession?.let { return it }
         val user = store.get(K_USER) ?: return null
         val pass = store.get(K_PASS) ?: return null
         return KasaCloud(store.get(K_TERMINAL) ?: java.util.UUID.randomUUID().toString().also { store.put(K_TERMINAL, it) }).apply { login(user, pass) }
+            .also { cloudSession = it }
     }
 
-    fun saveLogin(user: String, pass: String) { store.put(K_USER, user.trim()); store.put(K_PASS, pass) }
+    private fun cloudList(c: KasaCloud): List<KasaCloud.CloudDevice> =
+        cloudDevices.ifEmpty { try { c.devices() } catch (e: Exception) { cloudSession = null; throw e } }.also { cloudDevices = it }
 
-    companion object { const val K_USER = "tplink_user"; const val K_PASS = "tplink_pass"; const val K_TERMINAL = "tplink_terminal" }
+    fun saveLogin(user: String, pass: String) { store.put(K_USER, user.trim()); store.put(K_PASS, pass); cloudSession = null; cloudDevices = emptyList() }
+
+    companion object { const val K_USER = "tplink_user"; const val K_PASS = "tplink_pass"; const val K_TERMINAL = "tplink_terminal"; private const val REFRESH_MS = 10 * 60_000L }
 }
 
 /** The commands the charm offers Muse. Muse can call them from anywhere. */
